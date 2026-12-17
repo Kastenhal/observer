@@ -2528,21 +2528,7 @@ impl App {
                     day_pts.entry(local_day(n.created).min(today)).or_default().push(*p);
                 }
             }
-            // Daylight behind each day (Markus, Dec 17): a soft wash from night through warm
-            // morning, bright noon and dusk, lined up with the hours the nodes sit at. Each day
-            // starts and ends in night, so days meet without an edge. It shows only up close: zoomed
-            // out it fades away, so many days never turn into stripes.
-            let day_px = days::DAY_TOTAL * k;
-            let light = ((day_px - 150.0) / 120.0).clamp(0.0, 1.0);
-            if light > 0.0 {
-                let at = |f: f64| (days::DAY_MARGIN / 2.0 + f * days::DAY_W) / days::DAY_TOTAL;
-                svg += &format!(r#"<defs><linearGradient id="daylight" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--night);stop-opacity:.5"/><stop offset="{:.3}" style="stop-color:var(--night);stop-opacity:.5"/><stop offset="{:.3}" style="stop-color:var(--dawn);stop-opacity:.55"/><stop offset="{:.3}" style="stop-color:var(--noon);stop-opacity:0"/><stop offset="{:.3}" style="stop-color:var(--dusk);stop-opacity:.5"/><stop offset="1" style="stop-color:var(--night);stop-opacity:.5"/></linearGradient></defs>"#, at(0.0), at(0.25), at(0.5), at(0.78));
-                svg += &format!(r#"<g class="day-lights" opacity="{light:.2}">"#);
-                for sh in &self.days.shapes {
-                    svg += &format!(r#"<rect class="day-light" x="{:.1}" y="-6000" width="{:.1}" height="12000" fill="url(#daylight)"/>"#, sh.x - 0.5, sh.w + 1.0);
-                }
-                svg += "</g>";
-            }
+            // (The daylight wash was removed: Markus, Dec 17 "remove the gradient".)
             // The timeline: one quiet line through every day, left to right (Dec 17).
             if let (Some(f), Some(l)) = (self.days.shapes.first(), self.days.shapes.last()) {
                 svg += &format!(r#"<path class="day-spine" d="M{:.1} 0H{:.1}" stroke-width="{:.3}"/>"#, f.x + 8.0, l.x + l.w, 1.0 / k);
