@@ -85,8 +85,10 @@ final class AITest: ObservableObject {
             }
             let secs = Date().timeIntervalSince(t1)
             UserDefaults.standard.set("done", forKey: stageKey)
-            let speed = Double(pieces) / max(secs, 0.001)
-            log.append(String(format: "answer: ~%d tokens in %.1f s, ~%.1f tokens/s", pieces, secs, speed))
+            // Chunks arrive in batches, so estimate tokens from length (~4 characters each).
+            let tokens = max(pieces, text.count / 4)
+            let speed = Double(tokens) / max(secs, 0.001)
+            log.append(String(format: "answer: ~%d tokens (%d characters) in %.1f s, ~%.1f tokens/s", tokens, text.count, secs, speed))
             log.append("output: \(text)")
             status = String(format: "It works. Loaded in %.0f s, about %.0f tokens per second.", load, speed)
         } catch {
