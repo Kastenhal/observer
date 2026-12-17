@@ -95,7 +95,7 @@ impl Note {
     /// The icon to show: only one the person picked. Icons are optional (Markus, Dec 15), so Observer
     /// no longer picks one by itself. The bool says whether Observer chose it; always false for now.
     pub fn shown_icon(&self) -> Option<(&str, bool)> {
-        self.icon.as_deref().map(|i| (i, false))
+        None // nodes are plain shapes (Dec 17: the icon picker was removed)
     }
 
     /// This node's aspects: Claude's when it found them for the current text, else the device's rules.
@@ -867,16 +867,6 @@ mod tests {
         let json = serde_json::to_string(&h).unwrap();
         let back: History = serde_json::from_str(&json).unwrap();
         assert_eq!(back, h);
-    }
-
-    #[test]
-    fn icons_are_optional() {
-        let mut n = Notes::default();
-        n.create("a".into(), 0.0, 0.0, 1.0);
-        n.write("a", "Gym at 6", 2.0);
-        assert_eq!(n.get("a").unwrap().shown_icon(), None); // no icon unless you pick one
-        n.set_icon("a", "dumbbell", 3.0);
-        assert_eq!(n.get("a").unwrap().shown_icon(), Some(("dumbbell", false)));
     }
 
     #[test]

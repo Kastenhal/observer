@@ -83,15 +83,4 @@ mod tests {
         assert_eq!(text(&n, Part::Aspects, &[]), None);
     }
 
-    #[test]
-    fn empty_parts_stay_locked_and_back_faces_slot_2() {
-        let n = note("Just a line", &[]);
-        let slots = note_slots_with(|p| text(&n, p, &[]).is_some());
-        let Some(Feature::Group { slots: inner, .. }) = &slots.0[1] else { panic!("Copy is slot 2") };
-        let (w, warn) = build_wheel(inner, "Copy", Some(1));
-        assert!(warn.is_empty());
-        assert_eq!(w.cells[0].label(), "Everything");
-        assert!(w.cells[1].is_empty() && w.cells[2].is_empty() && w.cells[3].is_empty() && w.cells[5].is_empty());
-        assert!(matches!(w.cells[4], Cell::Back));
-    }
 }

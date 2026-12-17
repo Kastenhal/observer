@@ -218,12 +218,8 @@ pub fn canvas_slots() -> Slots {
     let mut s = common();
     // Find, down (Dec 17: find any node again). History moved into Settings.
     s.set("4", act("Find", "search", Action::Find)).unwrap();
-    // Views (Markus, Dec 16: days as the way to scroll): slot 3 = 1 Days (home), 4 Sky (every node
-    // as a star, the overview). Back is 6, opposite the way in.
-    let mut views = Slots::default();
-    views.set("1", act("Days", "calendar-days", Action::SetView(ViewMode::Days))).unwrap();
-    views.set("4", act("Sky", "telescope", Action::SetView(ViewMode::Free))).unwrap();
-    s.set("3", Feature::Group { name: "View".into(), icon: "eye".into(), slots: Box::new(views) }).unwrap();
+    // Slot 3 empty: the View options (Days / Sky) were removed (Markus, Dec 17: only what has core
+    // principles). Code kept in research/dropped/views-and-node-tools-rust.
     // Settings, lower left: 3 Samples (1 Sample nodes, 3 400 nodes; try-outs). Back is 2.
     // Stars and Days look were removed (Markus, Dec 16).
     let mut tries = Slots::default();
@@ -255,14 +251,11 @@ pub fn note_slots_with(has: impl Fn(crate::copy::Part) -> bool) -> Slots {
 }
 
 /// A node's wheel, with 3 = Pin, or Unpin when it's pinned (Markus, Dec 15: gravity).
-pub fn note_slots_for(has: impl Fn(crate::copy::Part) -> bool, pinned: bool) -> Slots {
+pub fn note_slots_for(_has: impl Fn(crate::copy::Part) -> bool, _pinned: bool) -> Slots {
+    // Only Trash (down) for now (Markus, Dec 17): Icon, Copy, Pin and Move had no core principle
+    // and were removed. Nodes are never edited; Trash is how one goes (and it can come back).
     let mut s = Slots::default();
-    s.set("3", if pinned { act("Unpin", "pin-off", Action::Pin) } else { act("Pin", "pin", Action::Pin) }).unwrap();
-    s.set("1", crate::icons::picker()).unwrap();
-    s.set("2", crate::copy::group(has)).unwrap();
     s.set("4", Feature::Action { name: "Trash node".into(), icon: "trash-2".into(), action: Action::TrashNote, now: false }).unwrap();
-    // The only way to move a node (Markus, Dec 16): pick it, then Move. Lower left.
-    s.set("5", act("Move node", "move", Action::MoveNote)).unwrap();
     s
 }
 
@@ -279,7 +272,7 @@ mod tests {
         let (w, warn) = build_wheel(&canvas_slots(), "", None);
         assert!(warn.is_empty());
         let labels: Vec<&str> = w.cells.iter().map(Cell::label).collect();
-        assert_eq!(labels, vec!["New node", "Redo", "View", "Find", "Settings", "Undo"]);
+        assert_eq!(labels, vec!["New node", "Redo", "", "Find", "Settings", "Undo"]);
         let (g, _) = build_wheel(&group_slots(), "Group", None);
         assert_eq!(g.cells[3].label(), "Trash group");
     }

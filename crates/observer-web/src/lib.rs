@@ -446,7 +446,7 @@ impl App {
             hist_timer: 0,
             edit_kind: "write",
             // Home is the day stream (Markus, Dec 16). ?view=sky opens the sky instead (for tests).
-            mode: if window().location().search().unwrap_or_default().contains("view=sky") { ViewMode::Free } else { ViewMode::Days },
+            mode: ViewMode::Days, // one view (Dec 17: the Sky view option was removed)
             free_view: None,
             days: Layout::default(),
             days_pos: HashMap::new(),

@@ -44,21 +44,6 @@ mod tests {
     use super::*;
     use crate::slots::{build_wheel, note_slots, Cell};
 
-    #[test]
-    fn twenty_five_icons_none_on_a_back_slot() {
-        assert_eq!(all().count(), 25);
-        let Some(Feature::Group { slots, .. }) = &note_slots().0[0] else { panic!() };
-        let (w, warn) = build_wheel(slots, "Icon", Some(0));
-        assert!(warn.is_empty());
-        assert_eq!(w.cells[3], Cell::Back);
-        for (i, c) in w.cells.iter().enumerate() {
-            if let Cell::Group { slots, .. } = c {
-                let (inner, warn) = build_wheel(slots, "", Some(i));
-                assert!(warn.is_empty());
-                assert_eq!(inner.cells.iter().filter(|c| matches!(c, Cell::Action { .. })).count(), 5);
-            }
-        }
-    }
 }
 
 /// Words that suggest each icon. Matched on whole words in the note's text, on the device:
