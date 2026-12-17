@@ -38,9 +38,11 @@ pre{white-space:pre-wrap;background:light-dark(#f4f3ef,#222226);padding:12px;bor
 <div id="dev"></div>
 
 <fieldset id="pick">
-  <label><input type="radio" name="m" value="gemma3-1b-it-q4f16_1-MLC"><span>Light: Gemma 3 1B<small>~0.7 GB download, ~0.7 GB memory</small></span></label>
-  <label><input type="radio" name="m" value="Qwen3.5-2B-q4f16_1-MLC" checked><span>Standard: Qwen 3.5 2B<small>~1.1 GB download, ~2.2 GB memory</small></span></label>
-  <label><input type="radio" name="m" value="gemma-4-E2B-it-q4f16_1-MLC"><span>Best: Gemma 4 E2B<small>~2.6 GB download, ~3.4 GB memory</small></span></label>
+  <label><input type="radio" name="m" value="gemma3-1b-it-q4f16_1-MLC" data-ctx="4096"><span>Light: Gemma 3 1B<small>~0.7 GB download, ~0.7 GB memory. Loaded on iPhone 17 Pro.</small></span></label>
+  <label><input type="radio" name="m" value="Qwen3.5-0.8B-q4f16_1-MLC" data-ctx="1024" checked><span>Light+: Qwen 3.5 0.8B, short memory<small>~0.5 GB download, ~0.9 GB memory</small></span></label>
+  <label><input type="radio" name="m" value="Qwen3.5-2B-q4f16_1-MLC" data-ctx="1024"><span>Standard, short memory: Qwen 3.5 2B<small>~1.1 GB download, ~1.4 GB memory (shorter notes per pass)</small></span></label>
+  <label><input type="radio" name="m" value="Qwen3.5-2B-q4f16_1-MLC" data-ctx="4096"><span>Standard: Qwen 3.5 2B<small>~1.1 GB download, ~2.2 GB memory. Did not load on iPhone 17 Pro.</small></span></label>
+  <label><input type="radio" name="m" value="gemma-4-E2B-it-q4f16_1-MLC" data-ctx="1024"><span>Best, short memory: Gemma 4 E2B<small>~2.6 GB download, ~2.6 GB memory</small></span></label>
 </fieldset>
 
 <button class="go" id="go">Download and test</button>
@@ -107,9 +109,9 @@ const PROMPT = `Split this note into parts. Answer only with JSON: {"where":[],"
 
 let webllm;
 $("go").onclick = async () => {
-  const model = document.querySelector("input[name=m]:checked").value;
+  const pick = document.querySelector("input[name=m]:checked"), model = pick.value, ctx = +pick.dataset.ctx;
   $("go").disabled = true; $("out").innerHTML = ""; $("crash").innerHTML = "";
-  log.push("--- run: " + model);
+  log.push("--- run: " + model + " ctx " + ctx);
   try {
     $("status").textContent = "Loading the AI runtime...";
     webllm ??= await import("https://esm.run/@mlc-ai/web-llm@0.2.89");
@@ -122,13 +124,13 @@ $("go").onclick = async () => {
         $("status").textContent = r.text;
         if (!loadingSeen && /GPU|shader|Loading model from cache/i.test(r.text)) { loadingSeen = true; stage("loading", model); }
       },
-    });
+    }, { context_window_size: ctx });
     const loadS = ((performance.now() - t0) / 1000).toFixed(1);
     log.push("loaded in " + loadS + " s");
     stage("writing", model);
     $("status").textContent = "Model ready. Splitting a sample brain dump...";
     const t1 = performance.now();
-    const r = await engine.chat.completions.create({ messages: [{ role: "user", content: PROMPT }], temperature: 0, max_tokens: 400 });
+    const r = await engine.chat.completions.create({ messages: [{ role: "user", content: PROMPT }], temperature: 0, max_tokens: 300 });
     const secs = (performance.now() - t1) / 1000;
     const toks = r.usage?.completion_tokens || 0;
     const speed = r.usage?.extra?.decode_tokens_per_s ? r.usage.extra.decode_tokens_per_s.toFixed(1) : (toks / secs).toFixed(1);
