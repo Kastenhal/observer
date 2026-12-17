@@ -2085,6 +2085,7 @@ impl App {
         self.show_original = n.items.is_empty();
         // A node that already has words opens to be read; the pencil edits it. A new one opens ready to write.
         self.reading = !n.text.trim().is_empty();
+        self.draw_groups(); // its day's line shows
         t.set_read_only(self.reading);
         toggle(&ed, "reading", self.reading);
         if let Some(b) = ed.query_selector(".ne-edit").ok().flatten() {
@@ -2370,6 +2371,7 @@ impl App {
         }
         self.relayout();
         self.redraw_notes();
+        self.draw_groups(); // the open node's day line goes away
         cancel(self.save_timer);
         self.persist();
     }
@@ -2524,11 +2526,12 @@ impl App {
                     day_pts.entry(local_day(n.created).min(today)).or_default().push(*p);
                 }
             }
+            let open_day = self.notes.open.as_deref().and_then(|id| self.notes.get(id)).map(|n| local_day(n.created).min(today));
             for sh in &self.days.shapes {
                 let pts = day_pts.get(&sh.key).cloned().unwrap_or_default();
                 let label_at = (sh.x, sh.y + 26.0);
-                // Each day its own little constellation, joined in the order made.
-                if pts.len() >= 2 {
+                // A day's line shows only while one of its nodes is open (principle 14).
+                if pts.len() >= 2 && open_day == Some(sh.key) {
                     let d: String = pts.iter().enumerate().map(|(i, p)| format!("{}{:.1} {:.1}", if i == 0 { "M" } else { "L" }, p.x, p.y)).collect();
                     svg += &format!(r#"<path class="day-link" d="{d}" stroke-width="{:.3}"/>"#, 1.2 / k);
                 }
@@ -2744,7 +2747,10 @@ impl App {
         if self.mode != ViewMode::Days {
             return;
         }
-        let list: Vec<(String, i64, f64, f64)> = self.notes.list.iter().map(|n| (n.id.clone(), local_day(n.created), n.created, local_hour(n.created))).collect();
+        // Trashed nodes keep their spot (principle 14: nothing moves after it lands), so a day
+        // never closes up and the days after it never slide.
+        let list: Vec<(String, i64, f64, f64)> =
+            self.notes.list.iter().chain(self.notes.trash.iter()).map(|n| (n.id.clone(), local_day(n.created), n.created, local_hour(n.created))).collect();
         self.days = days::stream_look(&list, local_day(js_sys::Date::now()));
         self.days_pos = self.days.pos.iter().cloned().collect();
     }
