@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observer: phone AI test</title>
+<meta name="robots" content="noindex">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fefefd,#18181a);--ink:light-dark(#23211d,#ecebe7);--mut:light-dark(#6b675f,#a19f99);--line:light-dark(#dcd8cf,#38383d);--acc:light-dark(#2350e6,#8ea6ff);--ok:light-dark(#2d7a6c,#6cc7b4);--bad:light-dark(#b3261e,#ff8a80);--obs:light-dark(#a87a14,#e0b55a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px 40px}
+main{max-width:560px;margin:0 auto}
+h1{font-size:26px;line-height:1.15;margin:8px 0 4px}
+p{margin:6px 0;color:var(--mut)}
+.row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.row b{font-weight:600;color:var(--ink)}
+.ok{color:var(--ok)}.bad{color:var(--bad)}
+fieldset{border:0;padding:0;margin:16px 0}
+label{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin:8px 0}
+label small{display:block;color:var(--mut)}
+input[type=radio]{width:20px;height:20px;margin-top:2px}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink)}
+button.go{background:var(--acc);border-color:var(--acc);color:#fff;width:100%}
+button:disabled{opacity:.5}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:12px 0 4px}
+.bar i{display:block;height:100%;width:0;background:var(--acc)}
+pre{white-space:pre-wrap;background:light-dark(#f4f3ef,#222226);padding:12px;border-radius:12px;font-size:13px;color:var(--obs)}
+.warn{border:1px solid var(--bad);border-radius:12px;padding:10px 12px;color:var(--bad)}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+</style>
+</head>
+<body>
+<main>
+<h1>Phone AI test</h1>
+<p>Checks whether this phone can run Observer's brain inside the browser. Everything stays on the phone.</p>
+
+<div id="crash"></div>
+<div id="dev"></div>
+
+<fieldset id="pick">
+  <label><input type="radio" name="m" value="gemma3-1b-it-q4f16_1-MLC"><span>Light: Gemma 3 1B<small>~0.7 GB download, ~0.7 GB memory</small></span></label>
+  <label><input type="radio" name="m" value="Qwen3.5-2B-q4f16_1-MLC" checked><span>Standard: Qwen 3.5 2B<small>~1.1 GB download, ~2.2 GB memory</small></span></label>
+  <label><input type="radio" name="m" value="gemma-4-E2B-it-q4f16_1-MLC"><span>Best: Gemma 4 E2B<small>~2.6 GB download, ~3.4 GB memory</small></span></label>
+</fieldset>
+
+<button class="go" id="go">Download and test</button>
+<div class="bar"><i id="fill"></i></div>
+<p id="status">Ready. Use Wi-Fi: the first download is large, later runs load from the phone.</p>
+
+<div id="out"></div>
+
+<div class="tools">
+  <button id="copy">Copy results</button>
+  <button id="wipe">Delete downloaded models</button>
+</div>
+</main>
+
+<script type="module">
+{
+const $ = (i) => document.getElementById(i);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const log = [];
+const note = (k, v, cls = "") => { log.push(k + ": " + v); $("dev").insertAdjacentHTML("beforeend", `<div class="row"><span>${esc(k)}</span><b class="${cls}">${esc(v)}</b></div>`); };
+const KEY = "observer-ai-test";
+const stage = (s, model) => { try { localStorage.setItem(KEY, JSON.stringify({ s, model, t: Date.now() })); } catch {} };
+
+// If Safari reloaded the page mid-run (out of memory), the last stage is still saved.
+try {
+  const last = JSON.parse(localStorage.getItem(KEY) || "null");
+  if (last && last.s !== "done" && last.s !== "idle") {
+    const what = last.s === "loading" ? "loading the model into memory" : last.s === "downloading" ? "downloading" : "writing an answer";
+    const msg = `Last run (${last.model}) stopped while ${what}. Safari most likely ran out of memory and reloaded the page.`;
+    log.push("PREVIOUS RUN: " + msg);
+    $("crash").innerHTML = `<p class="warn">${esc(msg)} Try the Light model.</p>`;
+  }
+} catch {}
+stage("idle");
+
+const ua = navigator.userAgent;
+note("Device", /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : "Computer");
+note("Browser", (ua.match(/Version\/([\d.]+)/) || ua.match(/Chrome\/([\d.]+)/) || ["", "?"])[1]);
+note("Home screen app", matchMedia("(display-mode: standalone)").matches ? "yes" : "no");
+if (navigator.deviceMemory) note("Memory (rough)", navigator.deviceMemory + " GB+");
+
+let gpuOK = false;
+async function checks() {
+  if (!navigator.gpu) { note("WebGPU", "missing", "bad"); return; }
+  try {
+    const a = await navigator.gpu.requestAdapter();
+    if (!a) { note("WebGPU", "no adapter", "bad"); return; }
+    gpuOK = true;
+    note("WebGPU", "yes", "ok");
+    note("Largest GPU buffer", Math.round(a.limits.maxBufferSize / 1048576) + " MB");
+    note("16-bit maths (shader-f16)", a.features.has("shader-f16") ? "yes" : "no");
+  } catch (e) { note("WebGPU", "error: " + e.message, "bad"); }
+  try {
+    const s = await navigator.storage.estimate();
+    note("Storage allowed", (s.quota / 1e9).toFixed(1) + " GB (used " + (s.usage / 1e9).toFixed(2) + ")");
+    const p = await navigator.storage.persist();
+    note("Kept permanently", p ? "yes" : "no (Safari may clear it)", p ? "ok" : "");
+  } catch {}
+}
+checks();
+
+const DUMP = "Woke up late, coffee with Sam at the bakery on 5th. Felt tired but happy. Thinking about quitting the gym and running outside instead. Need to call mum and pay the electric bill by Friday.";
+const PROMPT = `Split this note into parts. Answer only with JSON: {"where":[],"doing":[],"feeling":[],"thinking":[],"todos":[],"people":[],"places":[]}. Use the writer's own words.\n\nNote: ${DUMP}`;
+
+let webllm;
+$("go").onclick = async () => {
+  const model = document.querySelector("input[name=m]:checked").value;
+  $("go").disabled = true; $("out").innerHTML = ""; $("crash").innerHTML = "";
+  log.push("--- run: " + model);
+  try {
+    $("status").textContent = "Loading the AI runtime...";
+    webllm ??= await import("https://esm.run/@mlc-ai/web-llm@0.2.89");
+    stage("downloading", model);
+    const t0 = performance.now();
+    let loadingSeen = false;
+    const engine = await webllm.CreateMLCEngine(model, {
+      initProgressCallback: (r) => {
+        $("fill").style.width = Math.round((r.progress || 0) * 100) + "%";
+        $("status").textContent = r.text;
+        if (!loadingSeen && /GPU|shader|Loading model from cache/i.test(r.text)) { loadingSeen = true; stage("loading", model); }
+      },
+    });
+    const loadS = ((performance.now() - t0) / 1000).toFixed(1);
+    log.push("loaded in " + loadS + " s");
+    stage("writing", model);
+    $("status").textContent = "Model ready. Splitting a sample brain dump...";
+    const t1 = performance.now();
+    const r = await engine.chat.completions.create({ messages: [{ role: "user", content: PROMPT }], temperature: 0, max_tokens: 400 });
+    const secs = (performance.now() - t1) / 1000;
+    const toks = r.usage?.completion_tokens || 0;
+    const speed = r.usage?.extra?.decode_tokens_per_s ? r.usage.extra.decode_tokens_per_s.toFixed(1) : (toks / secs).toFixed(1);
+    stage("done", model);
+    const text = r.choices[0].message.content;
+    log.push(`answer: ${toks} tokens in ${secs.toFixed(1)} s, ${speed} tokens/s`);
+    log.push("output: " + text);
+    $("fill").style.width = "100%";
+    $("status").innerHTML = `<span class="ok">It works on this phone.</span>`;
+    $("out").innerHTML =
+      `<div class="row"><span>Load time</span><b>${loadS} s</b></div>` +
+      `<div class="row"><span>Speed</span><b>${speed} tokens/s</b></div>` +
+      `<div class="row"><span>Answer length</span><b>${toks} tokens in ${secs.toFixed(1)} s</b></div>` +
+      `<p>Sample note: ${esc(DUMP)}</p><pre>${esc(text)}</pre>`;
+    await engine.unload();
+  } catch (e) {
+    stage("idle");
+    log.push("error: " + (e && e.message || e));
+    $("status").innerHTML = `<span class="bad">Failed: ${esc(e && e.message || e)}</span>`;
+  }
+  $("go").disabled = false;
+};
+
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(log.join("\n")); $("status").textContent = "Results copied. Paste them to Claude."; }
+  catch { $("status").textContent = "Copy failed. Take a screenshot instead."; }
+};
+
+$("wipe").onclick = async () => {
+  try {
+    webllm ??= await import("https://esm.run/@mlc-ai/web-llm@0.2.89");
+    for (const i of document.querySelectorAll("input[name=m]")) await webllm.deleteModelAllInfoInCache(i.value);
+    $("status").textContent = "Downloaded models deleted.";
+  } catch (e) { $("status").textContent = "Could not delete: " + e.message; }
+};
+}
+</script>
+</body>
+</html>
