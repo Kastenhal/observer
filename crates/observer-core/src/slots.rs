@@ -1,0 +1,309 @@
+//! The wheel's slots: every feature in Observer plugs in here, one slot at a time.
+//!
+//! A wheel has six slots, numbered clockwise from the top. The numbers never change, on any wheel:
+//! 1 up, 2 upper right, 3 lower right, 4 down, 5 lower left, 6 upper left.
+//!
+//! A slot is one of three things:
+//! - empty: nothing in it yet. Fully disabled, like an empty slot in a game: drawn as an empty
+//!   socket, never lit, picked or focused.
+//! - an action: does one thing and closes the wheel.
+//! - a group: opens its own wheel of six slots, nested as deep as you like.
+//!
+//! On a nested wheel the slot facing back the way you came is Back, so it can't hold a feature.
+//! (Open a group from slot 2 and its slot 5 is Back.) Anything placed there is refused with a warning.
+//!
+//! A path is slot numbers joined by dots: "3.1" is slot 1 on the wheel that slot 3 opens.
+
+use crate::geom::opposite;
+
+/// What an action does. The browser side decides how; the logic only names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// A new note where the hold started.
+    NewNote,
+    /// Give the pressed note this icon (a Lucide name), or take it off if it already has it.
+    SetIcon(&'static str),
+    /// Move the pressed note to the trash (kept, and undoable).
+    TrashNote,
+    Undo,
+    Redo,
+    /// An empty group where the hold started (inside the group you held in, if any).
+    NewGroup,
+    /// Take away the group you held in. Its notes stay.
+    TrashGroup,
+    /// Open the history list.
+    History,
+    Find,
+    /// Switch how the canvas lays notes out.
+    SetView(ViewMode),
+    /// Copy one part of the pressed node to the clipboard (copy.rs).
+    Copy(crate::copy::Part),
+    /// Settings: how nodes look as stars.
+    /// Open your profile.
+    Profile,
+    /// Pin or unpin the pressed node: gravity leaves it where it is.
+    Pin,
+    /// Move this node: the next drag carries it, and it stays where you let go (pinned).
+    MoveNote,
+    /// Fill the space with sample nodes to try gravity (one Undo clears them).
+    Samples,
+    Jots,
+}
+
+/// How the canvas lays notes out (Markus, Dec 15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewMode {
+    /// Notes stay where you put them.
+    Free,
+    /// Notes sit in their day, inside months and years (days.rs).
+    Days,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Feature {
+    Action {
+        name: String,
+        icon: String,
+        action: Action,
+        /// Runs inside the release itself (a phone keyboard only opens there), skipping the picked flash.
+        now: bool,
+    },
+    Group {
+        name: String,
+        icon: String,
+        slots: Box<Slots>,
+    },
+}
+
+impl Feature {
+    pub fn name(&self) -> &str {
+        match self {
+            Feature::Action { name, .. } | Feature::Group { name, .. } => name,
+        }
+    }
+}
+
+/// Six slots. Index 0 is slot 1.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Slots(pub [Option<Feature>; 6]);
+
+/// One cell of a wheel as it is drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cell {
+    /// Nothing here yet: fully disabled.
+    Empty,
+    /// Faces back the way you came.
+    Back,
+    Action { name: String, icon: String, action: Action, now: bool },
+    Group { name: String, icon: String, slots: Box<Slots> },
+}
+
+impl Cell {
+    pub fn is_empty(&self) -> bool {
+        matches!(self, Cell::Empty)
+    }
+    pub fn label(&self) -> &str {
+        match self {
+            Cell::Action { name, .. } | Cell::Group { name, .. } => name,
+            Cell::Back => "Back",
+            Cell::Empty => "",
+        }
+    }
+}
+
+/// A wheel ready to draw: a name (shown above it) and six cells.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WheelDef {
+    pub name: String,
+    pub cells: [Cell; 6],
+}
+
+/// Turns slots into what the wheel draws. `from` is the slot index that opened this wheel, if nested.
+/// Returns the wheel and any warnings (a feature placed on Back).
+pub fn build_wheel(slots: &Slots, name: &str, from: Option<usize>) -> (WheelDef, Vec<String>) {
+    let mut warnings = Vec::new();
+    let cells = std::array::from_fn(|i| {
+        let f = &slots.0[i];
+        if from.map(opposite) == Some(i) {
+            if let Some(f) = f {
+                warnings.push(format!(
+                    "Observer: slot {} under slot {} faces back, so it is Back and can't hold \"{}\".",
+                    i + 1,
+                    from.unwrap() + 1,
+                    f.name()
+                ));
+            }
+            return Cell::Back;
+        }
+        match f {
+            None => Cell::Empty,
+            Some(Feature::Action { name, icon, action, now }) => {
+                Cell::Action { name: name.clone(), icon: icon.clone(), action: *action, now: *now }
+            }
+            Some(Feature::Group { name, icon, slots }) => {
+                Cell::Group { name: name.clone(), icon: icon.clone(), slots: slots.clone() }
+            }
+        }
+    });
+    (WheelDef { name: name.to_string(), cells }, warnings)
+}
+
+fn parse_path(path: &str) -> Result<Vec<usize>, String> {
+    let parts: Result<Vec<usize>, _> = path.split('.').map(|s| s.trim().parse::<usize>()).collect();
+    match parts {
+        Ok(p) if !p.is_empty() && p.iter().all(|n| (1..=6).contains(n)) => Ok(p.into_iter().map(|n| n - 1).collect()),
+        _ => Err(format!("Slot path \"{path}\": use slot numbers 1 to 6 joined by dots.")),
+    }
+}
+
+impl Slots {
+    /// Puts a feature at a path like "3" or "3.1", making empty groups along the way.
+    pub fn set(&mut self, path: &str, feature: Feature) -> Result<(), String> {
+        let parts = parse_path(path)?;
+        let (last, walk) = parts.split_last().unwrap();
+        let mut at = self;
+        for &n in walk {
+            let slot = &mut at.0[n];
+            if !matches!(slot, Some(Feature::Group { .. })) {
+                *slot = Some(Feature::Group { name: String::new(), icon: String::new(), slots: Box::default() });
+            }
+            at = match slot {
+                Some(Feature::Group { slots, .. }) => slots,
+                _ => unreachable!(),
+            };
+        }
+        at.0[*last] = Some(feature);
+        Ok(())
+    }
+
+    /// Empties the slot at a path.
+    pub fn clear(&mut self, path: &str) -> Result<(), String> {
+        let parts = parse_path(path)?;
+        let (last, walk) = parts.split_last().unwrap();
+        let mut at = self;
+        for &n in walk {
+            at = match &mut at.0[n] {
+                Some(Feature::Group { slots, .. }) => slots,
+                _ => return Ok(()),
+            };
+        }
+        at.0[*last] = None;
+        Ok(())
+    }
+}
+
+fn act(name: &str, icon: &str, action: Action) -> Feature {
+    Feature::Action { name: name.into(), icon: icon.into(), action, now: false }
+}
+
+/// The same slots on every wheel where they fit (Markus: slot numbers never change meaning):
+/// 1 New note, 2 Redo, 6 Undo (3 and 5 empty). Slot 4 (down) is History on the canvas and
+/// Trash on a note or a group.
+fn common() -> Slots {
+    let mut s = Slots::default();
+    s.set("1", Feature::Action { name: "New node".into(), icon: "New page".into(), action: Action::NewNote, now: true })
+        .unwrap();
+    // Undo on the left, Redo on the right (Markus, Dec 15). The hexagon has no flat sides, so they
+    // take the upper corners: 6 (upper left) and 2 (upper right).
+    s.set("6", act("Undo", "undo-2", Action::Undo)).unwrap();
+    s.set("2", act("Redo", "redo-2", Action::Redo)).unwrap();
+    // Slot 3 is empty again: groups were removed (Markus, Dec 15). Code kept in research/dropped/groups-rust.
+    // Slot 5 was the View wheel (Free / Days) was removed (Markus, Dec 15: nothing about
+    // days or time for now). Code kept in research/dropped/days-view-rust.
+    s
+}
+
+/// The canvas wheel (press and hold on empty canvas).
+pub fn canvas_slots() -> Slots {
+    let mut s = common();
+    // Find, down (Dec 17: find any node again). History moved into Settings.
+    s.set("4", act("Find", "search", Action::Find)).unwrap();
+    // Views (Markus, Dec 16: days as the way to scroll): slot 3 = 1 Days (home), 4 Sky (every node
+    // as a star, the overview). Back is 6, opposite the way in.
+    let mut views = Slots::default();
+    views.set("1", act("Days", "calendar-days", Action::SetView(ViewMode::Days))).unwrap();
+    views.set("4", act("Sky", "telescope", Action::SetView(ViewMode::Free))).unwrap();
+    s.set("3", Feature::Group { name: "View".into(), icon: "eye".into(), slots: Box::new(views) }).unwrap();
+    // Settings, lower left: 3 Samples (1 Sample nodes, 3 400 nodes; try-outs). Back is 2.
+    // Stars and Days look were removed (Markus, Dec 16).
+    let mut tries = Slots::default();
+    tries.set("1", act("Sample nodes", "sparkles", Action::Samples)).unwrap();
+    tries.set("3", act("400 nodes", "layers", Action::Jots)).unwrap();
+    let mut settings = Slots::default();
+    settings.set("1", act("History", "history", Action::History)).unwrap();
+    settings.set("3", Feature::Group { name: "Samples".into(), icon: "flask-conical".into(), slots: Box::new(tries) }).unwrap();
+    s.set("5", Feature::Group { name: "Settings".into(), icon: "settings".into(), slots: Box::new(settings) }).unwrap();
+    s
+}
+
+/// A group's wheel (press and hold inside a group's outline). New note and New group land inside it.
+pub fn group_slots() -> Slots {
+    let mut s = common();
+    s.set("4", act("Trash group", "trash-2", Action::TrashGroup)).unwrap();
+    s
+}
+
+/// A note's own wheel (press and hold on a note). Slot 1: Icon, which opens five groups of five icons.
+/// Slot 4 (bottom): Trash node (Markus, Dec 15).
+pub fn note_slots() -> Slots {
+    note_slots_with(|_| true)
+}
+
+/// A node's wheel: 1 Icon, 2 Copy (only the parts this node has), 4 Trash node.
+pub fn note_slots_with(has: impl Fn(crate::copy::Part) -> bool) -> Slots {
+    note_slots_for(has, false)
+}
+
+/// A node's wheel, with 3 = Pin, or Unpin when it's pinned (Markus, Dec 15: gravity).
+pub fn note_slots_for(has: impl Fn(crate::copy::Part) -> bool, pinned: bool) -> Slots {
+    let mut s = Slots::default();
+    s.set("3", if pinned { act("Unpin", "pin-off", Action::Pin) } else { act("Pin", "pin", Action::Pin) }).unwrap();
+    s.set("1", crate::icons::picker()).unwrap();
+    s.set("2", crate::copy::group(has)).unwrap();
+    s.set("4", Feature::Action { name: "Trash node".into(), icon: "trash-2".into(), action: Action::TrashNote, now: false }).unwrap();
+    // The only way to move a node (Markus, Dec 16): pick it, then Move. Lower left.
+    s.set("5", act("Move node", "move", Action::MoveNote)).unwrap();
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn act(name: &str) -> Feature {
+        Feature::Action { name: name.into(), icon: "Page".into(), action: Action::NewNote, now: false }
+    }
+
+    #[test]
+    fn canvas_wheel_has_new_note_up_undo_left_redo_right() {
+        let (w, warn) = build_wheel(&canvas_slots(), "", None);
+        assert!(warn.is_empty());
+        let labels: Vec<&str> = w.cells.iter().map(Cell::label).collect();
+        assert_eq!(labels, vec!["New node", "Redo", "View", "Find", "Settings", "Undo"]);
+        let (g, _) = build_wheel(&group_slots(), "Group", None);
+        assert_eq!(g.cells[3].label(), "Trash group");
+    }
+
+    #[test]
+    fn nested_wheel_refuses_its_back_slot() {
+        let mut s = Slots::default();
+        s.set("2.1", act("Inside")).unwrap();
+        s.set("2.5", act("Hidden")).unwrap(); // slot 5 faces back from slot 2
+        let Some(Feature::Group { slots, .. }) = &s.0[1] else { panic!("group expected") };
+        let (w, warn) = build_wheel(slots, "", Some(1));
+        assert_eq!(w.cells[4], Cell::Back);
+        assert_eq!(warn.len(), 1);
+        assert_eq!(w.cells[0].label(), "Inside");
+    }
+
+    #[test]
+    fn paths_are_checked() {
+        let mut s = Slots::default();
+        assert!(s.set("7", act("x")).is_err());
+        assert!(s.set("1.0", act("x")).is_err());
+        assert!(s.set("", act("x")).is_err());
+        s.set("3", act("x")).unwrap();
+        s.clear("3").unwrap();
+        assert_eq!(s, Slots::default());
+    }
+}

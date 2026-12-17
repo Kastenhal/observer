@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["crates/observer-core", "crates/observer-web"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "UNLICENSED"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

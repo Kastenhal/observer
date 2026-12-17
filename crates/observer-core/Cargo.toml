@@ -1,0 +1,12 @@
+[package]
+name = "observer-core"
+description = "Observer's logic with no browser in it: slots, the wheel, notes, the view. Tested with plain `cargo test`."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
