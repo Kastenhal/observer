@@ -185,8 +185,10 @@ pub const STREAM_HEAD: f64 = 40.0;
 pub const STREAM_FOOT: f64 = 28.0;
 pub const STREAM_W: f64 = (STREAM_COLS as f64 - 1.0) * STREAM_STEP;
 
-/// Constellation look: a day's band height.
+/// Constellation look: a day's band height (kept for reference).
 pub const CONST_H: f64 = 150.0;
+/// Spine (Markus picked 3, Dec 17): how tall a day's 24 hours are along the spine.
+pub const SPINE_SPAN: f64 = 220.0;
 
 fn jitter(id: &str) -> f64 {
     let mut h: u32 = 2_166_136_261;
@@ -196,9 +198,11 @@ fn jitter(id: &str) -> f64 {
     (h % 10_000) as f64 / 10_000.0
 }
 
-/// The day stream. Notes are (id, local day, time made, hour of day 0..24). Each day is its own
-/// little constellation: across by the hour, joined in the order made. The oldest day on top, today
-/// at the bottom, and a day only grows downward, so nothing above it ever moves.
+/// The day stream as a spine (Markus picked 3, Dec 17: "people like their scrolling"). One quiet
+/// line runs down the middle, a mark for each day; a day's nodes sit left and right of it, in turn,
+/// lower for later in the day. Notes are (id, local day, time made, hour 0..24). The oldest day is on
+/// top, today at the bottom; every day is the same height and a node's spot depends only on itself
+/// and the nodes made before it that day, so nothing ever moves after it lands (principle 14).
 pub fn stream_look(notes: &[(String, i64, f64, f64)], today: i64) -> Layout {
     let mut by_day: std::collections::BTreeMap<i64, Vec<(f64, &str, f64)>> = Default::default();
     for (id, z, t, hr) in notes {
@@ -209,15 +213,13 @@ pub fn stream_look(notes: &[(String, i64, f64, f64)], today: i64) -> Layout {
     let mut top = 0.0;
     for (z, list) in by_day.iter_mut() {
         list.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)));
-        // Across by the hour (6 am on the left, midnight on the right), a steady wander up and down.
-        let extra = (list.len() as f64 / 10.0).floor() * 30.0;
-        let span = CONST_H - STREAM_HEAD - 24.0;
         for (i, (_, id, hr)) in list.iter().enumerate() {
-            let x = left + ((hr - 6.0) / 18.0).clamp(0.0, 1.0) * STREAM_W;
-            let y = top + STREAM_HEAD + 6.0 + jitter(id) * span + (i / 10) as f64 * 30.0;
+            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let x = side * (30.0 + jitter(id) * (STREAM_W / 2.0 - 24.0));
+            let y = top + STREAM_HEAD + hr / 24.0 * SPINE_SPAN;
             out.pos.push((id.to_string(), Pt::new(x, y)));
         }
-        let h = CONST_H + extra;
+        let h = STREAM_HEAD + SPINE_SPAN + STREAM_FOOT;
         out.shapes.push(Shape { level: Level::Day, x: left - 24.0, y: top, w: STREAM_W + 48.0, h, r: 0.0, key: *z });
         top += h;
     }

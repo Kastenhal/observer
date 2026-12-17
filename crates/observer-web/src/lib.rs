@@ -2526,10 +2526,26 @@ impl App {
                     day_pts.entry(local_day(n.created).min(today)).or_default().push(*p);
                 }
             }
+            // Daylight behind each day (Markus, Dec 17, with the spine): a soft wash from night through
+            // warm morning, bright noon and dusk, lined up with the hours the nodes sit at. Static.
+            {
+                let h = days::STREAM_HEAD + days::SPINE_SPAN + days::STREAM_FOOT;
+                let at = |f: f64| (days::STREAM_HEAD + f * days::SPINE_SPAN) / h;
+                svg += &format!(r#"<defs><linearGradient id="daylight" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--night);stop-opacity:.5"/><stop offset="{:.3}" style="stop-color:var(--night);stop-opacity:.5"/><stop offset="{:.3}" style="stop-color:var(--dawn);stop-opacity:.55"/><stop offset="{:.3}" style="stop-color:var(--noon);stop-opacity:0"/><stop offset="{:.3}" style="stop-color:var(--dusk);stop-opacity:.5"/><stop offset="1" style="stop-color:var(--night);stop-opacity:.5"/></linearGradient></defs>"#, at(0.0), at(0.25), at(0.5), at(0.78));
+            }
+            for sh in &self.days.shapes {
+                svg += &format!(r#"<rect class="day-light" x="-4000" y="{:.1}" width="8000" height="{:.1}" fill="url(#daylight)"/>"#, sh.y, sh.h);
+            }
+            // The spine: one quiet line down through every day (Markus picked 3, Dec 17).
+            if let (Some(f), Some(l)) = (self.days.shapes.first(), self.days.shapes.last()) {
+                svg += &format!(r#"<path class="day-spine" d="M0 {:.1}V{:.1}" stroke-width="{:.3}"/>"#, f.y + 8.0, l.y + l.h, 1.0 / k);
+            }
             let open_day = self.notes.open.as_deref().and_then(|id| self.notes.get(id)).map(|n| local_day(n.created).min(today));
             for sh in &self.days.shapes {
                 let pts = day_pts.get(&sh.key).cloned().unwrap_or_default();
-                let label_at = (sh.x, sh.y + 26.0);
+                // A small mark on the spine for each day; its date sits just right of it.
+                svg += &format!(r#"<circle class="day-mark" cx="0" cy="{:.1}" r="{:.2}" stroke-width="{:.3}"/>"#, sh.y + 14.0, 3.5 / k.max(0.5), 1.2 / k);
+                let label_at = (10.0 / k.max(0.5), sh.y + 18.5);
                 // A day's line shows only while one of its nodes is open (principle 14).
                 if pts.len() >= 2 && open_day == Some(sh.key) {
                     let d: String = pts.iter().enumerate().map(|(i, p)| format!("{}{:.1} {:.1}", if i == 0 { "M" } else { "L" }, p.x, p.y)).collect();

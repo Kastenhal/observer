@@ -861,3 +861,10 @@ body.wheel-open #sky-shapes { opacity: var(--w-dim, .35) !important; }
 .note-ed.reading .nx { display: none; }
 .note-ed.plain.reading .ne-bar { display: flex; }
 .note-ed.plain .ne-tog, .note-ed.plain .ne-by { display: none; }
+/* The spine (Markus picked 3, Dec 17): one quiet line, a small open mark per day. */
+#hulls path.day-spine { stroke: var(--ink); opacity: .18; fill: none; }
+#hulls circle.day-mark { fill: var(--bg); stroke: var(--mut); }
+/* Daylight colours (Dec 17). Quiet: the wash never competes with the nodes. */
+:root { --night: #dcdbe6; --dawn: #fbe8c4; --noon: #ffffff; --dusk: #e6dcec; }
+@media (prefers-color-scheme: dark) { :root { --night: #0d0d14; --dawn: #3a2e1c; --noon: #18181a; --dusk: #2a2233; } }
+#hulls rect.day-light { pointer-events: none; stroke: none; fill: url(#daylight); }
