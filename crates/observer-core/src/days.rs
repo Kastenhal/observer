@@ -198,30 +198,37 @@ fn jitter(id: &str) -> f64 {
     (h % 10_000) as f64 / 10_000.0
 }
 
-/// The day stream as a spine (Markus picked 3, Dec 17: "people like their scrolling"). One quiet
-/// line runs down the middle, a mark for each day; a day's nodes sit left and right of it, in turn,
-/// lower for later in the day. Notes are (id, local day, time made, hour 0..24). The oldest day is on
-/// top, today at the bottom; every day is the same height and a node's spot depends only on itself
-/// and the nodes made before it that day, so nothing ever moves after it lands (principle 14).
+/// Horizontal timeline (Markus, Dec 17: "make the timeline horizontal"): how wide a day's 24 hours
+/// are along the line, the margin around them, and how far nodes reach above and below it.
+pub const DAY_W: f64 = 360.0;
+pub const DAY_MARGIN: f64 = 40.0;
+pub const DAY_TOTAL: f64 = DAY_W + DAY_MARGIN;
+pub const NODE_GAP: f64 = 28.0;
+pub const NODE_SPREAD: f64 = 300.0;
+pub const DAY_HALF_H: f64 = NODE_GAP + NODE_SPREAD + 32.0;
+
+/// The day stream as a horizontal timeline. One quiet line runs left to right, a mark where each
+/// day starts; a day's nodes sit above and below it, in turn, further right for later in the day.
+/// Notes are (id, local day, time made, hour 0..24). The oldest day is on the left, today on the
+/// right; every day is the same width and a node's spot depends only on itself and the nodes made
+/// before it that day, so nothing ever moves after it lands (principle 14).
 pub fn stream_look(notes: &[(String, i64, f64, f64)], today: i64) -> Layout {
     let mut by_day: std::collections::BTreeMap<i64, Vec<(f64, &str, f64)>> = Default::default();
     for (id, z, t, hr) in notes {
         by_day.entry((*z).min(today)).or_default().push((*t, id.as_str(), hr.clamp(0.0, 24.0)));
     }
     let mut out = Layout::default();
-    let left = -STREAM_W / 2.0;
-    let mut top = 0.0;
+    let mut left = 0.0;
     for (z, list) in by_day.iter_mut() {
         list.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)));
         for (i, (_, id, hr)) in list.iter().enumerate() {
             let side = if i % 2 == 0 { -1.0 } else { 1.0 };
-            let x = side * (30.0 + jitter(id) * (STREAM_W / 2.0 - 24.0));
-            let y = top + STREAM_HEAD + hr / 24.0 * SPINE_SPAN;
+            let x = left + DAY_MARGIN / 2.0 + hr / 24.0 * DAY_W;
+            let y = side * (NODE_GAP + jitter(id) * NODE_SPREAD);
             out.pos.push((id.to_string(), Pt::new(x, y)));
         }
-        let h = STREAM_HEAD + SPINE_SPAN + STREAM_FOOT;
-        out.shapes.push(Shape { level: Level::Day, x: left - 24.0, y: top, w: STREAM_W + 48.0, h, r: 0.0, key: *z });
-        top += h;
+        out.shapes.push(Shape { level: Level::Day, x: left, y: -DAY_HALF_H, w: DAY_TOTAL, h: DAY_HALF_H * 2.0, r: 0.0, key: *z });
+        left += DAY_TOTAL;
     }
     out
 }
@@ -291,6 +298,7 @@ mod tests {
         let at = |l: &Layout, id: &str| l.pos.iter().find(|(i, _)| i == id).unwrap().1;
         assert_eq!(at(&a, "a"), at(&b, "a"));
         assert_eq!(at(&a, "b"), at(&b, "b"));
-        assert!(at(&b, "c").y > a.shapes[0].y + a.shapes[0].h - 0.1, "today below yesterday");
+        assert!(at(&b, "c").x > a.shapes[0].x + a.shapes[0].w - 0.1, "today right of yesterday");
+        assert!(b.pos.iter().all(|(_, p)| p.y.abs() >= NODE_GAP && p.y.abs() <= DAY_HALF_H), "nodes above and below the line");
     }
 }

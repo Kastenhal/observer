@@ -925,9 +925,10 @@ impl App {
         if self.mode != ViewMode::Days {
             return View { k: 1.0, x: vw / 2.0, y: vh / 2.0 };
         }
-        let k = (vw * 0.88 / (days::STREAM_W + 96.0)).clamp(0.6, 1.25);
-        let bottom = self.days.shapes.last().map_or(0.0, |s| s.y + s.h);
-        View { k, x: vw / 2.0, y: vh * if vw < 900.0 { 0.6 } else { 0.7 } - bottom * k }
+        // Horizontal timeline (Dec 17): today's day fills most of a phone's width, at the right.
+        let k = (vw * 0.9 / days::DAY_TOTAL).min(vh * 0.8 / (days::DAY_HALF_H * 2.0)).clamp(0.5, 1.4);
+        let right = self.days.shapes.last().map_or(0.0, |s| s.x + s.w);
+        View { k, x: vw * 0.97 - right * k, y: vh * 0.46 }
     }
 
     /* ---------- the wheel ---------- */
@@ -1563,7 +1564,8 @@ impl App {
         // The day stream scrolls (back through your days); pinch or Ctrl zooms. The sky zooms.
         let to = if self.mode == ViewMode::Days && !e.ctrl_key() {
             let s = if notch { 0.45 } else { 1.0 };
-            View { x: base.x - dx * s, y: base.y - dy * s, k: base.k }
+            // The timeline runs sideways: an up/down wheel moves along it (down = later days).
+            View { x: base.x - (dx + dy) * s, y: base.y, k: base.k }
         } else {
             let rate = match (e.ctrl_key(), notch) {
                 (true, false) => 0.01, // trackpad pinch
@@ -2511,7 +2513,7 @@ impl App {
             // The day stream: a hairline above each day and its date (Today, Yesterday, then the
             // weekday and date). The date is the one text on the canvas: without it you can't scroll by day.
             let today = local_day(js_sys::Date::now());
-            let show = days::STREAM_HEAD * k >= 16.0;
+            let show = days::DAY_TOTAL * k >= 110.0;
             toggle(&self.notes_layer, "melted", false);
             if self.hull_sig.get() != 0 {
                 self.hull_sig.set(0);
@@ -2526,26 +2528,31 @@ impl App {
                     day_pts.entry(local_day(n.created).min(today)).or_default().push(*p);
                 }
             }
-            // Daylight behind each day (Markus, Dec 17, with the spine): a soft wash from night through
-            // warm morning, bright noon and dusk, lined up with the hours the nodes sit at. Static.
-            {
-                let h = days::STREAM_HEAD + days::SPINE_SPAN + days::STREAM_FOOT;
-                let at = |f: f64| (days::STREAM_HEAD + f * days::SPINE_SPAN) / h;
-                svg += &format!(r#"<defs><linearGradient id="daylight" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--night);stop-opacity:.5"/><stop offset="{:.3}" style="stop-color:var(--night);stop-opacity:.5"/><stop offset="{:.3}" style="stop-color:var(--dawn);stop-opacity:.55"/><stop offset="{:.3}" style="stop-color:var(--noon);stop-opacity:0"/><stop offset="{:.3}" style="stop-color:var(--dusk);stop-opacity:.5"/><stop offset="1" style="stop-color:var(--night);stop-opacity:.5"/></linearGradient></defs>"#, at(0.0), at(0.25), at(0.5), at(0.78));
+            // Daylight behind each day (Markus, Dec 17): a soft wash from night through warm
+            // morning, bright noon and dusk, lined up with the hours the nodes sit at. Each day
+            // starts and ends in night, so days meet without an edge. It shows only up close: zoomed
+            // out it fades away, so many days never turn into stripes.
+            let day_px = days::DAY_TOTAL * k;
+            let light = ((day_px - 150.0) / 120.0).clamp(0.0, 1.0);
+            if light > 0.0 {
+                let at = |f: f64| (days::DAY_MARGIN / 2.0 + f * days::DAY_W) / days::DAY_TOTAL;
+                svg += &format!(r#"<defs><linearGradient id="daylight" x1="0" y1="0" x2="1" y2="0"><stop offset="0" style="stop-color:var(--night);stop-opacity:.5"/><stop offset="{:.3}" style="stop-color:var(--night);stop-opacity:.5"/><stop offset="{:.3}" style="stop-color:var(--dawn);stop-opacity:.55"/><stop offset="{:.3}" style="stop-color:var(--noon);stop-opacity:0"/><stop offset="{:.3}" style="stop-color:var(--dusk);stop-opacity:.5"/><stop offset="1" style="stop-color:var(--night);stop-opacity:.5"/></linearGradient></defs>"#, at(0.0), at(0.25), at(0.5), at(0.78));
+                svg += &format!(r#"<g class="day-lights" opacity="{light:.2}">"#);
+                for sh in &self.days.shapes {
+                    svg += &format!(r#"<rect class="day-light" x="{:.1}" y="-6000" width="{:.1}" height="12000" fill="url(#daylight)"/>"#, sh.x - 0.5, sh.w + 1.0);
+                }
+                svg += "</g>";
             }
-            for sh in &self.days.shapes {
-                svg += &format!(r#"<rect class="day-light" x="-4000" y="{:.1}" width="8000" height="{:.1}" fill="url(#daylight)"/>"#, sh.y, sh.h);
-            }
-            // The spine: one quiet line down through every day (Markus picked 3, Dec 17).
+            // The timeline: one quiet line through every day, left to right (Dec 17).
             if let (Some(f), Some(l)) = (self.days.shapes.first(), self.days.shapes.last()) {
-                svg += &format!(r#"<path class="day-spine" d="M0 {:.1}V{:.1}" stroke-width="{:.3}"/>"#, f.y + 8.0, l.y + l.h, 1.0 / k);
+                svg += &format!(r#"<path class="day-spine" d="M{:.1} 0H{:.1}" stroke-width="{:.3}"/>"#, f.x + 8.0, l.x + l.w, 1.0 / k);
             }
             let open_day = self.notes.open.as_deref().and_then(|id| self.notes.get(id)).map(|n| local_day(n.created).min(today));
             for sh in &self.days.shapes {
                 let pts = day_pts.get(&sh.key).cloned().unwrap_or_default();
-                // A small mark on the spine for each day; its date sits just right of it.
-                svg += &format!(r#"<circle class="day-mark" cx="0" cy="{:.1}" r="{:.2}" stroke-width="{:.3}"/>"#, sh.y + 14.0, 3.5 / k.max(0.5), 1.2 / k);
-                let label_at = (10.0 / k.max(0.5), sh.y + 18.5);
+                // A small mark on the line where each day starts; its date sits just above, to the right.
+                svg += &format!(r#"<circle class="day-mark" cx="{:.1}" cy="0" r="{:.2}" stroke-width="{:.3}"/>"#, sh.x + 8.0, 3.5 / k.max(0.5), 1.2 / k);
+                let label_at = (sh.x + 8.0 + 9.0 / k.max(0.5), -8.0 / k);
                 // A day's line shows only while one of its nodes is open (principle 14).
                 if pts.len() >= 2 && open_day == Some(sh.key) {
                     let d: String = pts.iter().enumerate().map(|(i, p)| format!("{}{:.1} {:.1}", if i == 0 { "M" } else { "L" }, p.x, p.y)).collect();
@@ -2800,7 +2807,7 @@ impl App {
         match m {
             ViewMode::Days => {
                 self.go_home();
-                self.announce("Days: today at the bottom, scroll up for earlier days");
+                self.announce("Days: today on the right, earlier days to the left");
             }
             ViewMode::Free => {
                 let v = self.free_view.unwrap_or(View { k: 0.5, x: inner_w() / 2.0, y: inner_h() / 2.0 });
