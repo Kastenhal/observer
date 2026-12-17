@@ -113,11 +113,19 @@ final class AITest: ObservableObject {
 
 struct AITestView: View {
     @StateObject private var test = AITest()
+    @AppStorage(WebSource.key) private var live = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Toggle("Live: newest version from GitHub", isOn: $live)
+                } header: {
+                    Text("App source")
+                } footer: {
+                    Text(live ? "Web changes show up when you reopen the app. Needs internet; offline it falls back to the built-in copy. Live keeps its own notes." : "Built-in copy, works offline. Your notes live here.")
+                }
                 if !test.warning.isEmpty {
                     Section { Text(test.warning).foregroundStyle(.red) }
                 }
@@ -153,7 +161,7 @@ struct AITestView: View {
                         .disabled(test.busy)
                 }
             }
-            .navigationTitle("Phone AI test")
+            .navigationTitle("Test")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

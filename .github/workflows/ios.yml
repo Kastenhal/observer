@@ -61,3 +61,53 @@ jobs:
               --notes "Unsigned Observer.ipa. Install with Sideloadly and a free Apple ID. Built from ${GITHUB_SHA::7}."
           gh release upload ios-latest ios/Observer.ipa --clobber
           gh release edit ios-latest --notes "Unsigned Observer.ipa. Install with Sideloadly and a free Apple ID. Built from ${GITHUB_SHA::7} on $(date -u +%Y-%m-%d)."
+
+  # Opens the app in an iPhone simulator and saves screenshots, so a broken
+  # build is caught before anyone installs it. (The AI test needs a real phone.)
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Copy the web app into the iPhone app
+        run: cp index.html manifest.webmanifest icon-*.png ios/Observer/web/
+
+      - name: Make the Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Build for the simulator
+        run: |
+          cd ios
+          set -o pipefail
+          xcodebuild -project Observer.xcodeproj -scheme Observer -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -skipMacroValidation -skipPackagePluginValidation \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 200
+
+      - name: Open in a simulated iPhone and take screenshots
+        run: |
+          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for r in d for x in d[r] if 'iPhone' in x['name'] and 'Pro' in x['name']))")
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          APP=ios/build/Build/Products/Debug-iphonesimulator/Observer.app
+          xcrun simctl install "$DEV" "$APP"
+          mkdir -p shots
+          xcrun simctl launch "$DEV" io.github.kastenhal.observer
+          sleep 12
+          xcrun simctl io "$DEV" screenshot shots/1-built-in.png
+          xcrun simctl terminate "$DEV" io.github.kastenhal.observer
+          xcrun simctl spawn "$DEV" defaults write io.github.kastenhal.observer observer.liveWeb -bool YES
+          xcrun simctl launch "$DEV" io.github.kastenhal.observer
+          sleep 15
+          xcrun simctl io "$DEV" screenshot shots/2-live.png
+          xcrun simctl spawn "$DEV" log show --last 2m --predicate 'process == "Observer"' --style compact > shots/log.txt || true
+          ls -l shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-screenshots
+          path: shots/

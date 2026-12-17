@@ -2,10 +2,22 @@ import SwiftUI
 import WebKit
 import UniformTypeIdentifiers
 
-// Shows the bundled web app. Files are served from the app itself over a
-// private "observer://" address, so nothing is loaded from the internet
-// and the app's storage (IndexedDB) stays on the phone.
+// Where the web app comes from.
+// Built-in: the copy inside the app, served over a private "observer://"
+// address (works offline, nothing loaded from the internet).
+// Live: the newest version from GitHub, so web changes show up without
+// reinstalling. The two keep separate notes (different addresses).
+enum WebSource {
+    static let key = "observer.liveWeb"
+    static let builtIn = URL(string: "observer://app/index.html")!
+    static let live = URL(string: "https://kastenhal.github.io/observer/")!
+}
+
 struct WebAppView: UIViewRepresentable {
+    @AppStorage(WebSource.key) private var live = false
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(BundleSchemeHandler(), forURLScheme: "observer")
@@ -16,12 +28,32 @@ struct WebAppView: UIViewRepresentable {
         web.backgroundColor = .systemBackground
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.bounces = false
+        web.navigationDelegate = context.coordinator
         if #available(iOS 16.4, *) { web.isInspectable = true }
-        web.load(URLRequest(url: URL(string: "observer://app/index.html")!))
+        context.coordinator.show(live ? WebSource.live : WebSource.builtIn, in: web)
         return web
     }
 
-    func updateUIView(_ web: WKWebView, context: Context) {}
+    func updateUIView(_ web: WKWebView, context: Context) {
+        let want = live ? WebSource.live : WebSource.builtIn
+        if context.coordinator.current != want { context.coordinator.show(want, in: web) }
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        var current: URL?
+
+        func show(_ url: URL, in web: WKWebView) {
+            current = url
+            var req = URLRequest(url: url)
+            if url.scheme == "https" { req.cachePolicy = .reloadIgnoringLocalCacheData }
+            web.load(req)
+        }
+
+        // Live but offline (or GitHub down): fall back to the built-in copy.
+        func webView(_ web: WKWebView, didFailProvisionalNavigation nav: WKNavigation!, withError error: Error) {
+            if current == WebSource.live { show(WebSource.builtIn, in: web) }
+        }
+    }
 }
 
 final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
