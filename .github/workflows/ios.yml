@@ -1,0 +1,123 @@
+name: iPhone app (.ipa)
+
+# Builds an unsigned Observer.ipa on a free macOS runner.
+# Sideloadly signs it with your own free Apple ID when you install it.
+on:
+  push:
+    paths: ["ios/**", "index.html", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: xcodebuild -version
+
+      - name: Copy the web app into the iPhone app
+        run: cp index.html manifest.webmanifest icon-*.png ios/Observer/web/
+
+      - name: Make the Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Build (unsigned)
+        run: |
+          cd ios
+          set -o pipefail
+          xcodebuild -project Observer.xcodeproj -scheme Observer -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -skipMacroValidation -skipPackagePluginValidation \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tail -n 200
+
+      - name: Package Observer.ipa
+        run: |
+          cd ios
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/Observer.app Payload/
+          # Ad-hoc sign with our entitlements so Sideloadly keeps them
+          # (asks iOS for the "increased memory limit").
+          codesign -f -s - --entitlements Observer/Observer.entitlements Payload/Observer.app
+          codesign -d --entitlements - Payload/Observer.app
+          zip -qry Observer.ipa Payload
+          ls -lh Observer.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Observer-ipa
+          path: ios/Observer.ipa
+
+      - name: Publish to the "iPhone app" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ios-latest >/dev/null 2>&1 || \
+            gh release create ios-latest --prerelease --title "iPhone app (sideload)" \
+              --notes "Unsigned Observer.ipa. Install with Sideloadly and a free Apple ID. Built from ${GITHUB_SHA::7}."
+          gh release upload ios-latest ios/Observer.ipa --clobber
+          gh release edit ios-latest --notes "Unsigned Observer.ipa. Install with Sideloadly and a free Apple ID. Built from ${GITHUB_SHA::7} on $(date -u +%Y-%m-%d)."
+
+  # Opens the app in an iPhone simulator and saves screenshots, so a broken
+  # build is caught before anyone installs it. (The AI test needs a real phone.)
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Copy the web app into the iPhone app
+        run: cp index.html manifest.webmanifest icon-*.png ios/Observer/web/
+
+      - name: Make the Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Pick a simulated iPhone
+        run: |
+          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for r in d for x in d[r] if 'iPhone' in x['name'] and 'Pro' in x['name']))")
+          echo "DEV=$DEV" >> "$GITHUB_ENV"
+
+      # A concrete simulator (not a generic one) builds only the Mac's own
+      # architecture, which the Swift macro plugins need.
+      - name: Build for the simulator
+        run: |
+          cd ios
+          set -o pipefail
+          xcodebuild -project Observer.xcodeproj -scheme Observer -configuration Debug \
+            -destination "id=$DEV" \
+            -skipMacroValidation -skipPackagePluginValidation \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 200
+
+      - name: Open in a simulated iPhone and take screenshots
+        run: |
+          xcrun simctl boot "$DEV"
+          xcrun simctl bootstatus "$DEV" -b
+          APP=ios/build/Build/Products/Debug-iphonesimulator/Observer.app
+          xcrun simctl install "$DEV" "$APP"
+          mkdir -p shots
+          xcrun simctl launch "$DEV" io.github.kastenhal.observer
+          sleep 12
+          xcrun simctl io "$DEV" screenshot shots/1-built-in.png
+          xcrun simctl terminate "$DEV" io.github.kastenhal.observer
+          xcrun simctl spawn "$DEV" defaults write io.github.kastenhal.observer observer.liveWeb -bool YES
+          xcrun simctl launch "$DEV" io.github.kastenhal.observer
+          sleep 15
+          xcrun simctl io "$DEV" screenshot shots/2-live.png
+          xcrun simctl spawn "$DEV" log show --last 2m --predicate 'process == "Observer"' --style compact > shots/log.txt || true
+          ls -l shots
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-screenshots
+          path: shots/
