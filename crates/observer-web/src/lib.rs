@@ -252,6 +252,8 @@ struct App {
     wheel_to: Option<(u32, View)>,
     /// The Find panel (canvas wheel, down), while open.
     find_panel: Option<HtmlElement>,
+    /// The open node is being read, not edited (Markus, Dec 17): the pencil turns editing on.
+    reading: bool,
     layer_vars: RefCell<String>,
     inv_k: f64,
     grav_frames: u32,
@@ -412,6 +414,7 @@ impl App {
             cl_cols: Default::default(),
             wheel_to: None,
             find_panel: None,
+            reading: false,
             layer_vars: RefCell::new(String::new()),
             inv_k: 0.0,
             grav_frames: 0,
@@ -2001,7 +2004,7 @@ impl App {
             r#"<div class="ne-items" role="list" aria-label="Aspects Observer pulled out of this node"></div>"#,
             r#"<textarea rows="1" enterkeyhint="done" placeholder="Write anything" aria-label="Node"></textarea>"#,
             r#"<div class="ne-asp" role="group" aria-label="Aspects this node shares: pick one to see only its fibres"></div>"#,
-            r#"<div class="ne-bar"><button type="button" class="ne-tog"></button><span class="ne-by"></span></div>"#
+            r#"<div class="ne-bar"><button type="button" class="ne-tog"></button><span class="ne-by"></span><button type="button" class="ne-edit" aria-label="Edit this node"></button></div>"#
         ));
         // Walking a constellation: back to it, or step to the previous / next node along it.
         if let Some(key) = self.walk.clone() {
@@ -2065,6 +2068,8 @@ impl App {
                 with_app(move |a| a.item_remove(&id, i));
             } else if closest(&e, ".ne-tog").is_some() {
                 with_app(move |a| a.toggle_original(&id));
+            } else if closest(&e, ".ne-edit").is_some() {
+                with_app(|a| a.start_editing());
             } else if let Some(c) = closest(&e, "[data-asp]") {
                 let key = c.get_attribute("data-asp").unwrap_or_default();
                 with_app(move |a| a.open_overview(&key));
@@ -2078,6 +2083,13 @@ impl App {
         }
         // Observer's items first when there are any; a new note opens straight to writing.
         self.show_original = n.items.is_empty();
+        // A node that already has words opens to be read; the pencil edits it. A new one opens ready to write.
+        self.reading = !n.text.trim().is_empty();
+        t.set_read_only(self.reading);
+        toggle(&ed, "reading", self.reading);
+        if let Some(b) = ed.query_selector(".ne-edit").ok().flatten() {
+            b.set_inner_html(&icons::ico("pencil", 18.0));
+        }
         self.render_items(id);
         if self.show_original {
             fit(&t);
@@ -2088,12 +2100,29 @@ impl App {
         self.sheet_set(h + 24.0);
         self.sheet_spring(0.0, false);
         self.fit_note();
-        if self.show_original {
+        if self.show_original && !self.reading {
             // This runs inside the release that picked the slot, so a phone keyboard opens.
             focus_quietly(&t);
             let len = t.value().encode_utf16().count() as u32;
             let _ = t.set_selection_range(len, len);
         }
+    }
+
+    /// The pencil: the open node becomes editable, and the cursor goes to the end of your words.
+    fn start_editing(&mut self) {
+        let Some((ed, t)) = self.editor.clone() else { return };
+        let Some(id) = self.notes.open.clone() else { return };
+        self.reading = false;
+        t.set_read_only(false);
+        toggle(&ed, "reading", false);
+        if !self.show_original {
+            self.toggle_original(&id); // edit your own words, not Observer's sorted version
+        }
+        self.render_items(&id);
+        let _ = t.focus();
+        let len = t.value().encode_utf16().count() as u32;
+        let _ = t.set_selection_range(len, len);
+        self.announce("Editing");
     }
 
     /// Keeps the open node's sheet at its resting height as its content grows or shrinks.
@@ -2176,7 +2205,8 @@ impl App {
                     let who = if it.yours { "yours" } else { "obs" };
                     let text = esc(&it.text);
                     format!(
-                        r#"<div class="nit {who}" role="listitem"><span class="nt" contenteditable="plaintext-only" spellcheck="true" data-i="{i}" aria-label="{h}: {text}">{text}</span><button type="button" class="nx" data-x="{i}" aria-label="Remove {text}">{x}</button></div>"#,
+                        r#"<div class="nit {who}" role="listitem"><span class="nt" contenteditable="{ce}" spellcheck="true" data-i="{i}" aria-label="{h}: {text}">{text}</span><button type="button" class="nx" data-x="{i}" aria-label="Remove {text}">{x}</button></div>"#,
+                        ce = if self.reading { "false" } else { "plaintext-only" },
                         h = kind.heading(),
                         x = icons::ico("x", 16.0)
                     )
@@ -2219,7 +2249,7 @@ impl App {
         self.show_original = !self.show_original;
         self.render_items(id);
         if let Some((_, t)) = self.editor.clone() {
-            if self.show_original {
+            if self.show_original && !self.reading {
                 focus_quietly(&t);
             }
         }

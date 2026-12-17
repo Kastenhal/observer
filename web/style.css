@@ -853,3 +853,11 @@ body.wheel-open #sky-shapes { opacity: var(--w-dim, .35) !important; }
 #find .hrow:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
 #find .fnone { margin: 4px 12px 12px; color: var(--mut); font: 15px var(--sans); }
 @media (prefers-contrast: more) { #find { border-color: var(--ink); } }
+/* Reading an open node (Markus, Dec 17): no caret, no remove buttons; the pencil (44 px) turns editing on. */
+.note-ed .ne-edit { margin-left: auto; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--mut); display: none; place-items: center; cursor: pointer; }
+.note-ed.reading .ne-edit { display: grid; }
+.note-ed .ne-edit:hover, .note-ed .ne-edit:focus-visible { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.note-ed.reading textarea { caret-color: transparent; cursor: default; }
+.note-ed.reading .nx { display: none; }
+.note-ed.plain.reading .ne-bar { display: flex; }
+.note-ed.plain .ne-tog, .note-ed.plain .ne-by { display: none; }
