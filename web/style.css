@@ -22,7 +22,7 @@
 html, body { margin: 0; height: 100%; overflow: hidden; }
 /* Empty mind (Markus picked look 3, Dec 15): no grid, no crosshair. Soft depth: bright centre fading gently
    to warm grey at the edges, so the space seems to go on past the screen. Static, no motion. */
-body { background: radial-gradient(ellipse 75% 60% at 50% 45%, var(--depth-0) 0%, var(--bg) 45%, var(--depth-1) 100%) fixed; background-color: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 button { font: inherit; color: inherit; }
 
