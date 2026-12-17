@@ -36,6 +36,7 @@ targets:
         product: Tokenizers
     settings:
       base:
+        CODE_SIGN_ENTITLEMENTS: Observer/Observer.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: io.github.kastenhal.observer
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"

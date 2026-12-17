@@ -54,7 +54,7 @@ final class AITest: ObservableObject {
         d.removeObject(forKey: stageKey)
         log.append("Device: \(UIDevice.current.model), iOS \(UIDevice.current.systemVersion)")
         log.append("Phone memory: \(String(format: "%.1f GB", Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824))")
-        log.append("Free for this app: \(freeMemoryGB())")
+        log.append("Free for this app: \(freeMemoryGB()) (was 3.3 GB before the memory switch)")
     }
 
     func run() async {

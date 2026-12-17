@@ -44,6 +44,10 @@ jobs:
           cd ios
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Observer.app Payload/
+          # Ad-hoc sign with our entitlements so Sideloadly keeps them
+          # (asks iOS for the "increased memory limit").
+          codesign -f -s - --entitlements Observer/Observer.entitlements Payload/Observer.app
+          codesign -d --entitlements - Payload/Observer.app
           zip -qry Observer.ipa Payload
           ls -lh Observer.ipa
 
