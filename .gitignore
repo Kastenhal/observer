@@ -1,3 +1,9 @@
 target/
 dist/
 dist-pwa/
+ios/Observer/web/*
+!ios/Observer/web/README.txt
+ios/build/
+ios/Payload/
+ios/*.ipa
+ios/*.xcodeproj/
