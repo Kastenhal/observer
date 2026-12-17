@@ -82,17 +82,17 @@ jobs:
         run: |
           cd ios
           set -o pipefail
-          xcodebuild -project Observer.xcodeproj -scheme Observer -configuration Debug \
+          xcodebuild -project Observer.xcodeproj -scheme Observer -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -skipMacroValidation -skipPackagePluginValidation \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 200
+            -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build | tail -n 200
 
       - name: Open in a simulated iPhone and take screenshots
         run: |
           DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for r in d for x in d[r] if 'iPhone' in x['name'] and 'Pro' in x['name']))")
           xcrun simctl boot "$DEV"
           xcrun simctl bootstatus "$DEV" -b
-          APP=ios/build/Build/Products/Debug-iphonesimulator/Observer.app
+          APP=ios/build/Build/Products/Release-iphonesimulator/Observer.app
           xcrun simctl install "$DEV" "$APP"
           mkdir -p shots
           xcrun simctl launch "$DEV" io.github.kastenhal.observer
