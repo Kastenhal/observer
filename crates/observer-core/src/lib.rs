@@ -12,9 +12,7 @@
 
 pub mod aspects;
 pub mod copy;
-pub mod days;
 pub mod geom;
-pub mod gravity;
 pub mod groups;
 pub mod icons;
 pub mod notes;
@@ -22,6 +20,7 @@ pub mod profile;
 pub mod samples;
 pub mod settings;
 pub mod slots;
+pub mod space;
 pub mod sort;
 pub mod view;
 pub mod wheel;

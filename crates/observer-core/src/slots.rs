@@ -48,6 +48,22 @@ pub enum Action {
     /// Fill the space with sample nodes to try gravity (one Undo clears them).
     Samples,
     Jots,
+    /// Dec 18 workshop: switch to space n (0-based, as listed).
+    Space(u8),
+    /// Make a new, empty space (name it, pick its icon).
+    NewSpace,
+    /// Give the current space this icon.
+    SpaceIcon(&'static str),
+    /// Turn the cause-and-effect layer on or off for the current space.
+    ToggleCause,
+    /// Add or take away the try-out data.
+    ToggleSamples,
+    /// Light up everything the pressed node links to.
+    Connections,
+    /// "How does this fit?": Observer points out the links (worlds only). Never writes for you.
+    Fit,
+    /// Draw a missed link yourself: tap the other node next.
+    Link,
 }
 
 /// How the canvas lays notes out (Markus, Dec 15).
@@ -259,6 +275,61 @@ pub fn note_slots_for(_has: impl Fn(crate::copy::Part) -> bool, _pinned: bool) -
     s
 }
 
+/// The main wheel (Dec 18 workshop): 1 New node, 3 Spaces, 4 Find, 6 Undo and history.
+/// Slots 2 and 5 stay free on purpose. Redo and Settings live inside Undo and history.
+/// `spaces` = (name, icon) in order; the Spaces wheel lists up to five, then "New space".
+pub fn main_slots(spaces: &[(String, String)], cause_on: bool, samples_on: bool) -> Slots {
+    let mut s = Slots::default();
+    s.set("1", Feature::Action { name: "New node".into(), icon: "plus".into(), action: Action::NewNote, now: true }).unwrap();
+    s.set("4", Feature::Action { name: "Find".into(), icon: "search".into(), action: Action::Find, now: true }).unwrap();
+    // Spaces opens from slot 3, so its Back is slot 6; spaces fill 1, 2, 3, 4, 5.
+    let mut sp = Slots::default();
+    let free = [0usize, 1, 2, 3, 4];
+    for (n, i) in free.iter().enumerate() {
+        let path = (i + 1).to_string();
+        if let Some((name, icon)) = spaces.get(n) {
+            sp.set(&path, act(name, icon, Action::Space(n as u8))).unwrap();
+        } else {
+            sp.set(&path, Feature::Action { name: "New space".into(), icon: "plus".into(), action: Action::NewSpace, now: true }).unwrap();
+            break;
+        }
+    }
+    s.set("3", Feature::Group { name: "Spaces".into(), icon: "orbit".into(), slots: Box::new(sp) }).unwrap();
+    // Undo and history opens from slot 6 (Back is 3): flick up-left twice = Undo.
+    let mut h = Slots::default();
+    h.set("6", act("Undo", "undo-2", Action::Undo)).unwrap();
+    h.set("2", act("Redo", "redo-2", Action::Redo)).unwrap();
+    h.set("4", act("History", "history", Action::History)).unwrap();
+    // Settings opens from slot 5 (Back is 2).
+    let mut set = Slots::default();
+    let mut icons = Slots::default();
+    for (i, ic) in ["sun", "feather", "flame", "moon", "mountain"].iter().enumerate() {
+        // Space icon opens from slot 1 (Back is 4): icons in 2, 3, 5, 6, 1... skip Back.
+        let slot = [2, 3, 5, 6, 1][i];
+        let _ = icons.set(&slot.to_string(), act(&format!("Icon: {ic}"), ic, Action::SpaceIcon(ic)));
+    }
+    set.set("1", Feature::Group { name: "Space icon".into(), icon: "star".into(), slots: Box::new(icons) }).unwrap();
+    set.set("3", act(if cause_on { "Cause links: on" } else { "Cause links: off" }, "git-fork", Action::ToggleCause)).unwrap();
+    set.set("5", act(if samples_on { "Remove samples" } else { "Add samples" }, "flask-conical", Action::ToggleSamples)).unwrap();
+    h.set("5", Feature::Group { name: "Settings".into(), icon: "settings".into(), slots: Box::new(set) }).unwrap();
+    s.set("6", Feature::Group { name: "Undo and history".into(), icon: "history".into(), slots: Box::new(h) }).unwrap();
+    s
+}
+
+/// A node's wheel (Dec 18): 1 Connections, 2 How does this fit (worlds only), 3 Link, 4 Trash, 5 Pin.
+/// No Edit: life nodes are snapshots (world nodes are revised from the open node).
+pub fn moment_slots(world: bool, pinned: bool) -> Slots {
+    let mut s = Slots::default();
+    s.set("1", act("Connections", "waypoints", Action::Connections)).unwrap();
+    if world {
+        s.set("2", act("How does this fit?", "puzzle", Action::Fit)).unwrap();
+    }
+    s.set("3", act("Link", "link", Action::Link)).unwrap();
+    s.set("4", act("Trash", "trash-2", Action::TrashNote)).unwrap();
+    s.set("5", act(if pinned { "Unpin" } else { "Pin" }, if pinned { "pin-off" } else { "pin" }, Action::Pin)).unwrap();
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +358,36 @@ mod tests {
         assert_eq!(w.cells[4], Cell::Back);
         assert_eq!(warn.len(), 1);
         assert_eq!(w.cells[0].label(), "Inside");
+    }
+
+    #[test]
+    fn workshop_wheels() {
+        let sp = vec![("Life".to_string(), "sun".to_string()), ("Sela".to_string(), "feather".to_string())];
+        let (w, warn) = build_wheel(&main_slots(&sp, false, true), "", None);
+        assert!(warn.is_empty());
+        let labels: Vec<&str> = w.cells.iter().map(Cell::label).collect();
+        assert_eq!(labels, vec!["New node", "", "Spaces", "Find", "", "Undo and history"], "two slots free on purpose");
+        let Cell::Group { slots, .. } = &w.cells[2] else { panic!() };
+        let (sw, warn) = build_wheel(slots, "Spaces", Some(2));
+        assert!(warn.is_empty());
+        let l: Vec<&str> = sw.cells.iter().map(Cell::label).collect();
+        assert_eq!(l, vec!["Life", "Sela", "New space", "", "", "Back"]);
+        let Cell::Group { slots, .. } = &w.cells[5] else { panic!() };
+        let (hw, warn) = build_wheel(slots, "", Some(5));
+        assert!(warn.is_empty(), "{warn:?}");
+        assert_eq!(hw.cells[5].label(), "Undo", "flick up-left twice to undo");
+        let Cell::Group { slots, .. } = &hw.cells[4] else { panic!() };
+        let (st, warn) = build_wheel(slots, "", Some(4));
+        assert!(warn.is_empty(), "{warn:?}");
+        let Cell::Group { slots, .. } = &st.cells[0] else { panic!() };
+        let (ic, warn) = build_wheel(slots, "", Some(0));
+        assert!(warn.is_empty(), "{warn:?}");
+        assert_eq!(ic.cells.iter().filter(|c| matches!(c, Cell::Action { .. })).count(), 5);
+        let (n, _) = build_wheel(&moment_slots(false, false), "", None);
+        assert!(n.cells[1].is_empty(), "How does this fit is for worlds");
+        let (n, _) = build_wheel(&moment_slots(true, true), "", None);
+        assert_eq!(n.cells[1].label(), "How does this fit?");
+        assert_eq!(n.cells[4].label(), "Unpin");
     }
 
     #[test]

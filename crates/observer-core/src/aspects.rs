@@ -41,7 +41,7 @@ pub struct Aspect {
 }
 
 /// What an aspect is (Markus, Dec 15): a person, place, thing, activity or feeling that comes back.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum AKind {
     #[default]

@@ -16,114 +16,27 @@
   --voice: light-dark(#2f6fd6, #79a6f0);
   --rec: light-dark(#c42b2b, #ff7a7a);
   --hand: "Ink Free", "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive;
-  --sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --k-person: light-dark(#2f64d6, #86a8ff);
+  --k-place: light-dark(#1f8a5b, #6fd4a2);
+  --k-thing: light-dark(#b9770e, #f0bd5c);
+  --k-activity: light-dark(#7a4fd0, #b99cff);
+  --k-feeling: light-dark(#c8466f, #ff94b4);
+  /* Calm settle: Apple-like spring with no bounce (about 0.6 s). */
+  --settle: cubic-bezier(.22, .9, .25, 1);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
-/* Empty mind (Markus picked look 3, Dec 15): no grid, no crosshair. Soft depth: bright centre fading gently
-   to warm grey at the edges, so the space seems to go on past the screen. Static, no motion. */
-body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); -webkit-text-size-adjust: 100%; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 button { font: inherit; color: inherit; }
-
 #surface {
   position: fixed; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   cursor: default; outline: none;
 }
 #surface.panning { cursor: grabbing; }
-#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: opacity .15s; }
-body.wheel-open #world { opacity: var(--w-dim, .35); }
-#links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-#links line { stroke: var(--obs); stroke-width: 1.5; stroke-dasharray: 2 5; stroke-linecap: round; }
-
-#you {
-  position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%;
-  border: 2px solid var(--ink); background: var(--card); display: grid; place-items: center; font-weight: 600; font-size: 13px;
-}
-
-/* Cards: pages and voice notes */
-.card {
-  position: absolute; width: 300px; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / .05); transition: opacity .2s, box-shadow .2s;
-}
-.card.dim { opacity: .25; }
-.card.linked { box-shadow: 0 0 0 2px color-mix(in srgb, var(--obs) 60%, transparent); }
-.card.flash { box-shadow: 0 0 0 3px var(--acc); }
-.card .head {
-  display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; color: var(--mut);
-  border-bottom: 1px solid var(--line); cursor: grab; border-radius: 10px 10px 0 0;
-}
-.card .head svg { flex: none; }
-.card .head .when { margin-left: auto; }
-.card.voice { border-left: 4px solid var(--voice); }
-.mine-title, .mine-text {
-  display: block; width: 100%; border: 0; background: transparent; color: var(--ink); font-family: var(--hand);
-  padding: 0 12px; outline: none; resize: none; overflow: hidden; user-select: text;
-}
-.mine-title { font-size: 20px; font-weight: 700; padding-top: 8px; }
-.mine-text { font-size: 17px; line-height: 1.55; min-height: 70px; padding-bottom: 12px; }
-.mine-title::placeholder, .mine-text::placeholder { color: var(--mut); opacity: .6; }
-.label { font-size: 11px; color: var(--mut); text-transform: uppercase; letter-spacing: .06em; padding: 8px 12px 0; }
-
-.voice .player { padding: 10px 12px 4px; display: flex; align-items: center; gap: 10px; }
-.voice audio { width: 100%; height: 36px; }
-.voice .recbar { display: flex; align-items: center; gap: 10px; padding: 12px; }
-.voice .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--rec); animation: pulse 1.2s infinite; }
-@keyframes pulse { 50% { opacity: .3; } }
-.voice .msg { font-size: 13px; color: var(--mut); }
-.voice .stop { margin-left: auto; min-height: 36px; padding: 0 16px; border-radius: 18px; border: 1.5px solid var(--rec); background: transparent; color: var(--rec); font-weight: 600; cursor: pointer; }
-
-/* Anything Observer or a machine made: dotted warm edge, plain sans, never your handwriting face */
-.gen {
-  margin: 8px 12px; padding: 8px 10px; border: 1.5px dotted var(--obs); border-radius: 8px; background: var(--obs-bg);
-  font: 13px/1.45 var(--sans); color: var(--mut); user-select: text;
-}
-.gen .tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--obs); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 2px; }
-.gen .tag::before { content: "◇"; }
-
-/* Bubbles */
-.bubble {
-  position: absolute; border-radius: 50%; display: grid; place-items: center; text-align: center; padding: 10px;
-  transform: translate(-50%, -50%); cursor: pointer; transition: left .4s, top .4s, width .4s, height .4s;
-}
-.bubble.obs { border: 2px dotted var(--obs); background: var(--obs-bg); color: var(--ink); font: 600 14px/1.2 var(--sans); }
-.bubble.obs small { display: block; font-weight: 600; font-size: 10px; color: var(--obs); text-transform: uppercase; letter-spacing: .06em; }
-.bubble.obs small::before { content: "◇ "; }
-.bubble.mine { border: 2.5px dashed var(--mine); background: color-mix(in srgb, var(--mine) 10%, var(--card)); font: 700 18px/1.15 var(--hand); color: var(--ink); width: 120px; height: 120px; }
-.bubble.mine input { width: 100%; border: 0; background: transparent; text-align: center; font: inherit; color: inherit; outline: none; }
-.bubble.open { box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 50%, transparent); }
-.bubble.dim { opacity: .25; }
-@media (prefers-reduced-motion: reduce) { .bubble { transition: none; } .voice .dot { animation: none; } }
-
-/* Hold ring */
 .holdring { position: fixed; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; border: 3px solid var(--acc); pointer-events: none; animation: hold .45s linear forwards; z-index: 5; }
 @keyframes hold { from { transform: scale(.3); opacity: .2; } to { transform: scale(1); opacity: 1; } }
-
-#hint { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); color: var(--mut); font-size: 15px; pointer-events: none; }
-#hint[hidden] { display: none; }
-
-/* Panels */
-#search {
-  position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 8; display: flex; align-items: center; gap: 10px;
-  background: var(--card); border: 1px solid var(--line); border-radius: 26px; padding: 6px 6px 6px 18px; box-shadow: 0 4px 16px rgb(0 0 0 / .08);
-}
-#search[hidden], #quick[hidden], #wheel[hidden] { display: none; }
-#q { border: 0; background: transparent; color: var(--ink); font: 16px var(--sans); width: min(340px, 60vw); outline: none; }
-#qcount { color: var(--mut); font-size: 13px; white-space: nowrap; }
-#qclose { border: 1px solid var(--line); background: var(--bg); border-radius: 20px; min-height: 36px; padding: 0 14px; cursor: pointer; }
-#quick {
-  position: fixed; z-index: 7; width: 320px; max-height: 60vh; overflow: auto; background: var(--card); border: 1px solid var(--line);
-  border-radius: 12px; box-shadow: 0 6px 24px rgb(0 0 0 / .12); padding: 6px 0 10px;
-}
-#quick h3 { margin: 6px 14px 2px; font-size: 17px; }
-#quick h3.mine { font-family: var(--hand); }
-#quick .yours { list-style: none; margin: 0; padding: 0 8px; }
-#quick .yours li button {
-  display: block; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 8px; padding: 6px 8px;
-  font: 16px/1.4 var(--hand); color: var(--ink); cursor: pointer;
-}
-#quick .yours li button:hover, #quick .yours li button:focus-visible { background: var(--bg); }
-#quick .empty { color: var(--mut); padding: 4px 14px; font-size: 13px; }
 #toast {
   position: fixed; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 12; background: var(--ink); color: var(--bg);
   padding: 8px 8px 8px 16px; border-radius: 22px; font-size: 14px; display: flex; gap: 10px; align-items: center;
@@ -133,35 +46,6 @@ body.wheel-open #world { opacity: var(--w-dim, .35); }
 #toast:not(:has(button)) { padding-right: 16px; }
 #toast button { border: 0; background: var(--bg); color: var(--ink); border-radius: 16px; padding: 4px 12px; font-weight: 600; cursor: pointer; }
 
-/* Tuning panel */
-#tune {
-  position: fixed; right: 18px; bottom: 18px; z-index: 9; width: min(380px, calc(100vw - 36px)); max-height: calc(100vh - 36px); overflow: auto;
-  background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; box-shadow: 0 6px 24px rgb(0 0 0 / .12);
-}
-#tune[hidden] { display: none; }
-#tune h3 { margin: 0; font-size: 17px; }
-#tune .sub { margin: 2px 0 6px; color: var(--mut); font-size: 13px; }
-#tune .rng { padding: 8px 0; border-bottom: 1px solid var(--line); }
-#tune .rng label { display: flex; justify-content: space-between; font-size: 14px; }
-#tune .rng input { width: 100%; accent-color: var(--acc); }
-#tune small { display: block; color: var(--mut); font-size: 12px; }
-#tune .nm { border: 0; padding: 8px 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; border-bottom: 1px solid var(--line); }
-#tune .nm legend { font-size: 14px; padding: 0 0 4px; }
-#tune .nm label { display: flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
-#tune .tog { display: flex; gap: 10px; padding: 10px 0; font-size: 14px; cursor: pointer; }
-#tune input { accent-color: var(--acc); }
-#tune .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 10px; }
-#tune details { border-bottom: 1px solid var(--line); }
-#tune summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 10px 0; }
-#tune .opt { padding: 8px 0; font-size: 14px; position: relative; }
-#tune .opt select { display: block; width: 100%; margin-top: 4px; min-height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; }
-#tune .opt.tog { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
-#tune .opt.changed::before { content: ''; position: absolute; left: -11px; top: 15px; width: 6px; height: 6px; border-radius: 50%; background: var(--acc); }
-#tune .rng { border-bottom: 0; }
-#tune .clr { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
-#tune .clr button { min-height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
-#tune .row button { min-height: 36px; padding: 0 16px; border-radius: 18px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; }
-#tune .row .pri { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 
 /* The wheel: six slices of a hexagon around the point you pressed */
 #wheel { position: fixed; inset: 0; z-index: 10; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -343,43 +227,6 @@ body.feel #wheel .crumb { display: none; }
 #recall { position: absolute; left: 0; top: 0; }
 .r-you { position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--ink); background: var(--card); display: grid; place-items: center; font-weight: 600; font-size: 13px; }
 .r-col { position: absolute; display: flex; flex-direction: column; gap: 10px; }
-.r-day { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 12px; transition: opacity .25s ease; }
-.r-day.today { border: 1.5px solid var(--ink); }
-.r-day.hit { border: 2px solid var(--obs); }
-#recall.asking .r-day:not(.hit):not(.today) { opacity: .45; }
-.r-day header, .r-head { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; }
-.r-day header span, .r-head span { font-weight: 400; color: var(--mut); font-size: 13px; }
-.r-head b { margin-left: auto; color: var(--obs-ink); font-size: 13px; }
-.r-head { width: 100%; border: 0; background: none; padding: 0; cursor: pointer; min-height: 44px; margin: -10px 0 -6px; text-align: left; border-radius: 6px; }
-.r-in { display: block; width: 100%; margin: 10px 0 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); font: 17px/1.35 var(--hand); padding: 10px 12px; resize: none; overflow: hidden; min-height: 60px; user-select: text; -webkit-user-select: text; }
-.r-in::placeholder { color: var(--mut); }
-.r-note { border-top: 1px solid var(--line); padding: 8px 0 6px; transition: background-color .3s ease; border-radius: 4px; }
-.r-note time { font-size: 12px; color: var(--mut); }
-.r-note p { margin: 0; font: 16px/1.35 var(--hand); color: var(--ink); overflow-wrap: anywhere; }
-.r-note.hit p { text-decoration: underline 2px color-mix(in srgb, var(--obs) 65%, transparent); text-underline-offset: 3px; }
-.r-note.flash { background: var(--obs-bg); }
-.r-line { font: 15px/1.35 var(--hand); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.r-more { font-size: 12px; color: var(--mut); padding-top: 4px; }
-.r-cap { display: block; margin: 8px 0 2px; min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-weight: 600; font-size: 15px; cursor: pointer; transition: transform .2s var(--spring); }
-.r-cap.quiet { font-weight: 400; font-size: 13px; color: var(--mut); min-height: 44px; border-color: transparent; background: none; padding: 0 4px; }
-.r-cap:active, .r-ans button:active { transform: scale(.97); }
-.r-ans { background: var(--obs-bg); border: 1.5px dotted var(--obs); border-radius: 18px; padding: 12px; animation: r-in .45s var(--spring) both; }
-@keyframes r-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
-.r-ans header { display: flex; align-items: center; justify-content: space-between; }
-.r-ans .who { font-size: 13px; font-weight: 600; color: var(--obs-ink); }
-.r-x { min-height: 44px; padding: 0 14px; margin: -10px -8px -8px 0; border: 0; border-radius: 999px; background: none; color: var(--obs-ink); font-weight: 600; font-size: 15px; cursor: pointer; }
-.r-ans .q { margin: 2px 0 6px; font: 16px/1.35 var(--hand); color: var(--ink); }
-.r-ans .a { margin: 0 0 6px; font-size: 16px; line-height: 1.4; color: var(--obs-ink); font-weight: 500; }
-.r-ans .a.wait { font-weight: 400; }
-.r-ans .src { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.r-ans .src button { display: block; width: 100%; text-align: left; min-height: 44px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); cursor: pointer; transition: transform .2s var(--spring); }
-.r-ans .src time { display: block; font-size: 12px; color: var(--mut); }
-.r-ans .src span { font: 15px/1.3 var(--hand); color: var(--ink); }
-.r-in:focus-visible, .r-head:focus-visible, .r-cap:focus-visible, .r-ans button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .r-ans { animation: none; } .r-cap, .r-ans button { transition: none; } .r-cap:active, .r-ans button:active { transform: none; } }
-@media (prefers-contrast: more) { .r-ans { border-style: solid; } .r-day header span, .r-head span, .r-note time, .r-ans .src time, .r-more { color: var(--ink); } }
-body.feel #hint { background: var(--bg); padding: 4px 12px; border-radius: 14px; z-index: 2; }
-
 /* Empty slots (Dec 15): fully disabled, like an empty slot in a game. A hollow socket with a dashed
    rim: the hexagon still reads as six directions, but nothing here can light up or be picked. */
 .lvl .w.empty, :root[data-material=glass] .lvl .w.empty {
@@ -389,32 +236,6 @@ body.feel #hint { background: var(--bg); padding: 4px 12px; border-radius: 14px;
   transform: none; transition: none;
 }
 
-/* Notes as nodes (Dec 15): a small plain dot where you held. The button is a 44 px target (HIG);
-   only the dot in its middle shows. */
-#notes { position: absolute; left: 0; top: 0; }
-.note-dot, .note-ed { scale: var(--inv, 1); }
-.note-dot {
-  position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0;
-  border: 0; background: transparent; cursor: pointer; border-radius: 50%; -webkit-tap-highlight-color: transparent;
-}
-.note-dot::after {
-  content: ""; position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px;
-  border-radius: 50%; background: var(--ink);
-}
-.note-dot.open::after { box-shadow: 0 0 0 4px color-mix(in srgb, var(--acc) 35%, transparent); }
-.note-dot:focus-visible { outline: 2px solid var(--acc); outline-offset: -8px; }
-.note-ed {
-  position: absolute; width: 240px; margin: -20px 0 0 18px; padding: 8px 12px;
-  background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 20px rgb(0 0 0 / .12);
-  transform-origin: -18px 20px;   /* the dot */
-}
-.note-ed.left { margin-left: -258px; transform-origin: 258px 20px; }
-.note-ed textarea {
-  display: block; width: 100%; border: 0; outline: none; resize: none; overflow: hidden; padding: 0;
-  background: transparent; color: var(--ink); font: 16px/1.4 var(--sans);   /* 16 px: iPhone doesn't zoom in */
-}
-.note-ed textarea::placeholder { color: var(--mut); }
-@media (prefers-contrast: more) { .note-ed { border-color: var(--ink); } }
 
 
 /* See-through hexagon (Markus, Dec 15): the wheel is semi-transparent, so the note under it stays
@@ -423,448 +244,126 @@ body.feel #hint { background: var(--bg); padding: 4px 12px; border-radius: 14px;
 :root[data-material=glass] .lvl .gl.hub { -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-material=glass] .lvl .hub { fill: color-mix(in srgb, var(--card) 18%, transparent); }
 
-/* Note icon and title (Dec 15). Shown only when zoomed in (#notes.near, set in observer-web), with no
-   fade. They sit inside the dot's button, which keeps its size at any zoom (--inv), so pressing the
-   label is pressing the note. Four looks were shown to Markus; #notes[data-look] picks one. */
-.note-dot .lbl { display: none; position: absolute; pointer-events: none; white-space: nowrap; color: var(--ink); font: 600 14px var(--sans); }
-#notes.near .note-dot .lbl { display: flex; }
-/* the icon stays while its note is open (Markus) */
-.note-dot .lbl i { display: grid; place-items: center; flex: none; }
-.note-dot:not(.has-icon) .lbl i { display: none; }
-.note-dot .lbl .t { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-.note-dot .lbl .t:empty { display: none; }
-/* 1: label tag beside the dot */
-#notes[data-look="1"] .lbl { left: 36px; top: 50%; transform: translateY(-50%); align-items: center; gap: 6px; padding: 4px 10px 4px 7px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
-/* 2: icon replaces the dot */
-#notes[data-look="2"].near .note-dot.has-icon::after { opacity: 0; }
-#notes[data-look="2"] .lbl { left: 8px; top: 50%; transform: translateY(-50%); align-items: center; gap: 8px; }
-#notes[data-look="2"] .note-dot:not(.has-icon) .lbl { left: 36px; }
-#notes[data-look="2"] .lbl i { width: 28px; height: 28px; border-radius: 50%; background: var(--ink); color: var(--bg); }
-/* Icon picked by Observer: the quieter voice (outline, muted). Your own pick stays solid. */
-#notes[data-look="2"] .auto-icon .lbl i { background: var(--bg); color: var(--mut); box-shadow: inset 0 0 0 1.5px var(--mut); }
-/* 3: icon above the title */
-#notes[data-look="3"].near .note-dot.has-icon::after { opacity: 0; }
-#notes[data-look="3"] .lbl { left: 50%; top: 5px; transform: translateX(-50%); flex-direction: column; align-items: center; gap: 5px; width: 120px; white-space: normal; text-align: center; font-size: 13px; }
-#notes[data-look="3"] .note-dot:not(.has-icon) .lbl { top: 30px; }
-#notes[data-look="3"] .lbl i { width: 34px; height: 34px; border-radius: 50%; background: var(--card); border: 1.5px solid var(--ink); }
-#notes[data-look="3"] .lbl .t { max-width: 120px; }
-/* 4: plain text beside the dot */
-#notes[data-look="4"] .lbl { left: 36px; top: 50%; transform: translateY(-50%); align-items: center; gap: 5px; font-weight: 500; }
-#notes[data-look="4"] .lbl i { color: var(--mut); }
+/* ================= Dec 18 workshop build =================
+   One blank canvas per space. Moments are tiny filled circles; aspects are a bit bigger, coloured,
+   with a line icon. No text on the canvas unless a node is open. Glass only on controls. */
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: opacity .17s ease; }
+#world.swap { opacity: 0; }
+body.wheel-open #world { opacity: var(--w-dim, .7); }
+#lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+#lines .ln { stroke: color-mix(in srgb, var(--ink) 14%, transparent); stroke-width: 1; transition: opacity .25s ease; }
+#world.focus #lines .ln { opacity: .25; }
+#lines .fib line { stroke: var(--c); stroke-width: 1.6; stroke-linecap: round; opacity: .75; }
+#lines .fib .fc { stroke-dasharray: 5 4; }
+#lines .fib .fs { stroke-dasharray: 1 4; stroke-width: 2.2; }
+#nodes { position: absolute; left: 0; top: 0; }
 
-/* Name tag beside the pointed slice (Markus picked 3, Dec 15). */
-.lvl .tag, :root[data-material=glass] .lvl .tag { background: var(--card); color: var(--ink); border: 1px solid var(--line); font: 600 13px var(--sans); padding: 5px 10px; border-radius: 14px; box-shadow: 0 2px 8px rgb(0 0 0 / .08); z-index: 3; }
-.lvl .tag[data-side=up] { transform: translate(-50%, -100%); }
-.lvl .tag[data-side=down] { transform: translate(-50%, 0); }
-.lvl .tag[data-side=right] { transform: translate(0, -50%); }
-.lvl .tag[data-side=left] { transform: translate(-100%, -50%); }
-.lvl .tag[hidden] { display: none; }
+/* A moment: a 44 px target (HIG) with a 7 px filled circle in it. */
+.mo, .an {
+  position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 0; border: 0; background: transparent;
+  border-radius: 50%; cursor: pointer; -webkit-tap-highlight-color: transparent; scale: var(--inv, 1);
+  transition: opacity .25s ease;
+}
+.mo::after { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--ink); }
+.mo.open::after, .mo.writing::after { box-shadow: 0 0 0 5px color-mix(in srgb, var(--acc) 28%, transparent); }
+.mo.linking::after { box-shadow: 0 0 0 5px color-mix(in srgb, var(--acc) 50%, transparent); }
+.mo.pinned::before { content: ""; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 1.25px solid var(--ink); opacity: .55; }
+.mo.glide { transition: left .7s var(--settle), top .7s var(--settle), opacity .25s ease; }
+.mo .cnt { position: absolute; left: 27px; top: 6px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px;
+  font: 600 10px/15px var(--sans); color: var(--obs-ink, var(--obs)); background: var(--obs-bg); border: 1px solid color-mix(in srgb, var(--obs) 45%, transparent); }
+.mo:focus-visible, .an:focus-visible { outline: 2px solid var(--acc); outline-offset: -6px; }
+/* An aspect node: coloured, with its kind's line icon. */
+.an { display: grid; place-items: center; color: var(--c); }
+.an::before { content: ""; position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
+  background: color-mix(in srgb, var(--c) 14%, var(--bg)); border: 1.5px solid var(--c); }
+.an svg { position: relative; }
+.an.born { opacity: 0; scale: calc(var(--inv, 1) * .6); }
+.an { transition: opacity .35s ease, scale .45s var(--settle); }
+#world.focus .mo:not(.lit) { opacity: .16; }
+#world.focus .an:not(.lit) { opacity: .22; }
+@media (prefers-reduced-motion: reduce) { .mo, .an, #world, #lines .ln { transition: none !important; } }
 
-/* An open note: Observer's items (the quieter voice, gold) grouped by kind, your own edits in ink,
-   and a toggle to your original words, which Observer never changes. */
+/* Glass panels at the top: the new-node box, Find, naming a space. */
+#writer, #find, #namer {
+  position: fixed; z-index: 8; left: 50%; transform: translateX(-50%); top: calc(var(--vvt, 0px) + max(12px, env(safe-area-inset-top)));
+  width: min(640px, calc(100vw - 24px)); border-radius: 22px; padding: 10px 12px;
+  background: color-mix(in srgb, var(--card) 72%, transparent); border: 1px solid var(--g-edge, var(--line));
+  box-shadow: 0 10px 30px rgb(0 0 0 / .12), inset 0 1px 0 var(--g-shine, #fff);
+  -webkit-backdrop-filter: blur(18px) saturate(1.8); backdrop-filter: blur(18px) saturate(1.8);
+  animation: drop-in .32s var(--settle) both;
+}
+@keyframes drop-in { from { opacity: 0; transform: translate(-50%, -10px); } }
+#writer textarea { display: block; width: 100%; border: 0; outline: none; resize: none; background: transparent; color: var(--ink);
+  font: 17px/1.45 var(--sans); padding: 4px 4px 0; min-height: 76px; max-height: 30vh; }
+#writer textarea::placeholder, #find input::placeholder, #namer input::placeholder { color: var(--mut); }
+.w-bar { display: flex; justify-content: flex-end; gap: 6px; }
+.w-bar button, .ib { width: 44px; height: 44px; border-radius: 50%; border: 0; background: transparent; color: var(--ink); display: grid; place-items: center; cursor: pointer; flex: none; }
+.w-done, .n-done { background: var(--ink) !important; color: var(--bg) !important; }
+.ib:disabled { opacity: .3; cursor: default; }
+.ib[aria-pressed=true] { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.ib.on, .w-mic.on, .ib.listening { color: var(--rec); }
+.f-row { display: flex; align-items: center; gap: 4px; padding-left: 6px; color: var(--mut); }
+.f-row input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--ink); font: 17px var(--sans); height: 44px; padding: 0 6px; }
+.f-row input::-webkit-search-cancel-button { display: none; }
+.f-tags { display: flex; gap: 6px; flex-wrap: wrap; padding: 2px 4px 2px; }
+.ftag { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--line); background: transparent; color: var(--mut); font-size: 14px; cursor: pointer; }
+.ftag.on { color: var(--ink); border-color: var(--ink); }
+.ftag.here { cursor: default; }
+.f-rows { list-style: none; margin: 6px 0 0; padding: 0; max-height: min(52vh, calc(var(--vvh, 100vh) - 180px)); overflow: auto; border-top: 1px solid var(--line); }
+#namer .icons { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 0 0; }
+#namer .pick { color: var(--mut); }
+#namer .pick.on { color: var(--ink); background: color-mix(in srgb, var(--ink) 10%, transparent); }
+
+/* The bottom sheet: an open node, an aspect, the history. Content, so not glass: solid card. */
+#sheet {
+  position: fixed; z-index: 7; left: 0; right: 0; bottom: var(--kb, 0px); max-height: min(64vh, calc(var(--vvh, 100vh) - 90px)); overflow: auto;
+  background: var(--card); border-radius: 22px 22px 0 0; box-shadow: 0 -8px 30px rgb(0 0 0 / .12); padding: 0 18px max(18px, env(safe-area-inset-bottom));
+  transform: translateY(110%); transition: transform .42s var(--settle); overscroll-behavior: contain; user-select: text; -webkit-user-select: text;
+}
+#sheet.in { transform: none; }
+#sheet.dragging { transition: none; }
+#sheet[hidden] { display: none; }
+@media (min-width: 900px) { #sheet { left: 50%; right: auto; width: 600px; margin-left: -300px; bottom: 16px; border-radius: 22px; max-height: min(70vh, 720px); } }
+@media (prefers-reduced-motion: reduce) { #sheet { transition: none; } #writer, #find, #namer { animation: none; } }
+.grab { width: 38px; height: 5px; border-radius: 3px; background: var(--line); margin: 8px auto 4px; }
+.sh-top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; min-height: 48px; background: var(--card); color: var(--mut); }
+.sh-top h2 { margin: 0; font-size: 20px; color: var(--ink); flex: 1; }
+.sh-x { margin-left: auto; width: 44px; height: 44px; margin-right: -10px; border: 0; background: transparent; border-radius: 50%; color: var(--mut); display: grid; place-items: center; cursor: pointer; }
+.when { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.rec { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.words { margin: 4px 0 12px; font: 500 22px/1.38 var(--sans); color: var(--ink); overflow-wrap: anywhere; }
+.words-ed { display: block; width: 100%; min-height: 120px; margin: 4px 0 8px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); font: 500 19px/1.38 var(--sans); resize: vertical; }
+.vers { display: flex; align-items: center; gap: 4px; margin: -6px 0 10px; color: var(--mut); font-size: 13px; }
+.vers .rev { margin-left: auto; }
+.pill { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--line); background: transparent; color: var(--ink); font-weight: 600; font-size: 14px; cursor: pointer; }
+.pill.pri { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+/* Observer's part: the quieter voice, labelled. */
+.obs h3, .links h3 { display: flex; align-items: center; gap: 6px; margin: 6px 0 6px; font: 600 12px var(--sans); letter-spacing: .02em; color: var(--obs-ink, var(--obs)); }
+.links h3 { color: var(--mut); }
+.segs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.seg { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; min-height: 44px; padding: 10px 12px; border-radius: 12px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--obs) 30%, transparent); background: var(--obs-bg); color: var(--ink); font-size: 15px; line-height: 1.35; }
+.seg span { flex: 1; }
+.seg small { flex: none; min-width: 22px; height: 22px; border-radius: 11px; display: grid; place-items: center; font-weight: 600; color: var(--obs-ink, var(--obs)); background: color-mix(in srgb, var(--obs) 14%, transparent); }
+.seg.on { border-color: var(--obs); box-shadow: inset 0 0 0 1px var(--obs); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px 0 10px; border-radius: 17px; border: 1.5px solid var(--c); background: color-mix(in srgb, var(--c) 10%, var(--card)); color: var(--ink); font-size: 14px; cursor: pointer; }
+.chip svg { color: var(--c); }
+.chip.once { border-style: dashed; background: transparent; cursor: default; opacity: .8; }
+.rows, .hist { list-style: none; margin: 0; padding: 0; }
+.row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; min-height: 48px; padding: 8px 4px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; font-size: 15px; line-height: 1.3; }
+.row span { flex: 1; min-width: 0; }
+.row small { flex: none; color: var(--mut); font-size: 12px; max-width: 40%; text-align: right; }
+.row > svg { flex: none; color: var(--mut); }
+.lrow i { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); font-style: normal; }
+.lrow.mine small { color: var(--ink); }
+.none { color: var(--mut); padding: 10px 4px; font-size: 14px; }
+.reasons { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.reasons li { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--ink); padding: 6px 10px; border-radius: 10px; background: var(--obs-bg); }
+.reasons li svg { color: var(--c, var(--obs)); flex: none; }
+.asp .asp-ic { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--c); border: 1.5px solid var(--c); background: color-mix(in srgb, var(--c) 12%, var(--card)); }
+.obs-line { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--obs-ink, var(--obs)); font-size: 12px; font-weight: 600; }
+#sheet button:focus-visible, #find button:focus-visible, #writer button:focus-visible, #namer button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 :root { --obs-ink: light-dark(#8a6210, #e0b55a); }
-.note-ed { width: 260px; }
-.note-ed.left { margin-left: -278px; transform-origin: 278px 20px; }
-.note-ed.orig .ne-items, .note-ed:not(.orig) textarea, .note-ed.plain .ne-bar { display: none; }
-.ne-items { max-height: min(60vh, 420px); overflow: auto; }
-.ng + .ng { margin-top: 8px; }
-.ngh { font: 600 11px/1.6 var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--mut); }
-.nit { display: flex; align-items: flex-start; gap: 2px; }
-.nt { flex: 1; min-width: 0; padding: 5px 0; font: 15px/1.4 var(--sans); outline: none; border-radius: 4px; overflow-wrap: anywhere; }
-.nt:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 40%, transparent); }
-.nit.obs .nt { color: var(--obs-ink); }
-.nit.yours .nt { color: var(--ink); }
-.nx { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--mut); cursor: pointer; }
-.nx:hover, .nx:focus-visible { background: color-mix(in srgb, var(--ink) 8%, transparent); }
-.ne-bar { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
-.ne-tog { flex: none; min-height: 32px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: 600 13px var(--sans); cursor: pointer; }
-.ne-by { font: 12px/1.3 var(--sans); color: var(--mut); }
-
-/* Undo after Trash node: one round icon button, no words (no text on the canvas). */
-/* Just the round button: no capsule around it (Markus: no floating outline). */
-#toast.icon-only, :root[data-material=glass][data-glass-controls=on] #toast.icon-only {
-  padding: 0; background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
-}
-#toast.icon-only button.undo, :root[data-material=glass][data-glass-controls=on] #toast.icon-only button.undo {
-  width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 0;
-  background: var(--card); color: var(--ink); box-shadow: 0 2px 10px rgb(0 0 0 / .14);
-}
-
-/* Groups (Markus picked 3): a faint outline around notes that belong together. Drawn as a thick
-   round stroke over the notes' hull, so its padding stays the same on screen at any zoom. */
-#hulls { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-#hulls path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
-#hulls .hull-edge { stroke: color-mix(in srgb, var(--ink) 22%, var(--bg)); }
-#hulls .hull { stroke: color-mix(in srgb, var(--ink) 6%, var(--bg)); }
-#hulls path.hull[d] { fill: color-mix(in srgb, var(--ink) 6%, var(--bg)); }
-.note-dot.dragging { cursor: grabbing; z-index: 2; }
-
-/* Empty groups and nesting (Dec 15 rework) use the same outline as above. */
-
-/* Days view (Markus picked 3, Dec 15): day circles inside month outlines inside year outlines.
-   Faint, like group outlines. Zoomed out, the day circles fold away into their months. */
-#hulls rect { fill: none; stroke: color-mix(in srgb, var(--ink) 22%, var(--bg)); stroke-width: 1; }
-#hulls rect.d-day { fill: color-mix(in srgb, var(--ink) 6%, var(--bg)); }
-#hulls rect.d-month { fill: color-mix(in srgb, var(--ink) 2%, var(--bg)); }
-#notes.fold-days #hulls rect.d-day { display: none; }
-
-/* Settle, don't simulate: when notes get a new spot (undo, history, switching views) they glide
-   there once and stop. Never with reduced motion (observer-web skips adding .settle). */
-#notes.settle .note-dot { transition: left .42s cubic-bezier(.2, .9, .25, 1), top .42s cubic-bezier(.2, .9, .25, 1); }
-@media (prefers-reduced-motion: reduce) { #notes.settle .note-dot { transition: none; } }
-
-/* History list (canvas wheel, slot 4): an opened panel, so words are fine here. Newest first;
-   undone steps are dimmed until you change something new. 44 px rows (HIG). */
-#history {
-  position: fixed; z-index: 14; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: min(360px, calc(100vw - 24px)); max-height: min(70vh, 560px); display: flex; flex-direction: column;
-  background: var(--card); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 10px 40px rgb(0 0 0 / .18);
-  overflow: hidden;
-}
-#history .hh { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 4px 20px; font: 600 17px var(--sans); }
-#history .hx { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--mut); display: grid; place-items: center; cursor: pointer; }
-#history .hx:hover, #history .hx:focus-visible { background: color-mix(in srgb, var(--ink) 8%, transparent); }
-#history .hl { overflow: auto; padding: 0 8px 8px; }
-#history .hrow {
-  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 14px;
-  background: transparent; color: var(--ink); font: 15px var(--sans); text-align: left; cursor: pointer;
-}
-#history .hrow i { display: grid; place-items: center; flex: none; color: var(--mut); }
-#history .hrow span { flex: 1; min-width: 0; }
-#history .hrow time { flex: none; color: var(--mut); font-size: 13px; }
-#history .hrow:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
-#history .hrow:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
-#history .hrow[aria-current] { background: color-mix(in srgb, var(--acc) 16%, transparent); font-weight: 600; }
-#history .hrow.undone { color: var(--mut); }
-#history .hrow.undone span { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--mut) 50%, transparent); }
-@media (prefers-contrast: more) { #history { border-color: var(--ink); } }
-
-/* Fibres (Markus, Dec 15): when a node is open, a straight line joins it to each node that shares
-   an aspect, one per aspect, in that aspect's colour. Fibres are the only coloured thing; nodes
-   stay plain. Drawn under the nodes, in screen space, and never animated. */
-#fibres { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-#fibres line { stroke-width: 2; stroke-opacity: .8; stroke-linecap: round; }
-#fibres circle.edge { stroke: var(--bg); stroke-width: 1.5; }
-.ne-asp { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.ne-asp:empty { display: none; }
-.asp {
-  min-height: 32px; padding: 0 12px 2px; border-radius: 999px; border: 1px solid var(--line); background: transparent;
-  color: var(--ink); font: 500 13px var(--sans); cursor: pointer;
-  background-image: linear-gradient(var(--fibre), var(--fibre)); background-size: calc(100% - 24px) 2px; background-position: center bottom 6px; background-repeat: no-repeat;
-}
-.asp[aria-pressed=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
-.asp:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-
-/* Aspect overview (Dec 15, Markus picked 1): everything at once. Phone = bottom sheet, stacked; desktop = one wide band. */
-.asp.sug { color: light-dark(#8a6210, #e0b55a); border-style: dashed; }
-#fibres polyline.constellation { fill: none; stroke-width: 2; opacity: .8; stroke-linejoin: round; stroke-linecap: round; }
-#notes.aspect-focus .note-dot:not(.in-aspect) { opacity: .2; }
-#aspect {
-  position: fixed; z-index: 11; left: 0; right: 0; bottom: 0; max-height: calc(100dvh - 48px - env(safe-area-inset-top)); overflow: hidden; overscroll-behavior: contain;
-  touch-action: none; will-change: transform;
-  background: var(--card); border: 1px solid var(--line); border-bottom: 0; border-radius: 22px 22px 0 0;
-  box-shadow: 0 -6px 28px rgb(0 0 0 / .12); padding: 6px 20px calc(18px + env(safe-area-inset-bottom));
-  display: grid; gap: 16px; font: 15px/1.4 var(--sans); color: var(--ink);
-}
-/* Drag it open and closed (Markus, Dec 15). Fully open, its content scrolls; dragged down from the top it closes. */
-#aspect.full { overflow-y: auto; touch-action: pan-y; }
-#aspect .ov-grab { width: 36px; height: 5px; border-radius: 3px; background: var(--line); margin: 2px auto 0; }
-#aspect .ov-head { cursor: grab; }
-#aspect .ov-head { display: flex; align-items: flex-start; gap: 12px; }
-#aspect .ov-title { flex: 1; min-width: 0; }
-#aspect h2 { margin: 0; font: 600 22px/1.2 var(--sans); display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
-#aspect h2 i { display: inline-block; width: 22px; height: 3px; border-radius: 2px; flex: none; }
-#aspect .ov-meta { display: flex; align-items: center; gap: 6px; color: var(--mut); font-size: 13px; margin-top: 4px; }
-#aspect .ov-x { flex: none; width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
-#aspect .ov-sug { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: light-dark(#8a6210, #e0b55a); font-size: 13px; }
-#aspect .ov-sug span { flex: 1; }
-#aspect .ov-sum { display: flex; gap: 8px; margin: 12px 0 0; color: light-dark(#8a6210, #e0b55a); font-size: 14px; }
-#aspect .ov-sum svg { flex: none; margin-top: 2px; }
-#aspect .ov-h { font-size: 12px; font-weight: 600; color: var(--mut); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
-#aspect .ov-strip { display: block; width: 100%; height: 36px; }
-#aspect .ov-strip .base { stroke: var(--line); stroke-width: 1; }
-#aspect .ov-strip .mark { stroke-width: 3; stroke-linecap: round; }
-#aspect .ov-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-#aspect .ov-none { color: var(--mut); font-size: 13px; }
-#aspect .ov-acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-#aspect .ov-act { min-height: 56px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); display: grid; place-items: center; gap: 2px; padding: 6px 4px; font: 12px var(--sans); cursor: pointer; }
-#aspect .ov-act[aria-pressed=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
-#aspect .ov-act[data-do=remove] { color: var(--rec); }
-#aspect .ov-tool { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
-#aspect .ov-tool.col { display: block; }
-#aspect .ov-in { flex: 1; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 16px var(--sans); padding: 0 12px; }
-#aspect .ov-btn { min-height: 44px; padding: 0 18px; border-radius: 22px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 600 14px var(--sans); cursor: pointer; }
-#aspect .ov-sug .ov-btn { min-height: 36px; padding: 0 14px; }
-#aspect .ov-btn.pri { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-#aspect .ov-sws { display: grid; grid-template-columns: repeat(6, 44px); gap: 8px; }
-#aspect .ov-sw { width: 44px; height: 44px; border-radius: 22px; border: 3px solid var(--card); box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
-#aspect .ov-sw[aria-pressed=true] { box-shadow: 0 0 0 2px var(--ink); }
-#aspect button:focus-visible, #aspect input:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-@media (min-width: 900px) {
-  #aspect {
-    left: 16px; right: 16px; bottom: 16px; border-bottom: 1px solid var(--line); border-radius: 22px; max-height: 72vh;
-    grid-template-columns: minmax(280px, 1.5fr) minmax(200px, 1fr) minmax(260px, 1.1fr);
-    align-items: start; gap: 28px; padding: 20px 24px;
-  }
-  #aspect .ov-grab { display: none; }
-}
-
-/* Crosshair (Dec 15): new nodes land here, at the middle of the screen; pan the canvas to aim.
-   Faint at rest, clearer while the wheel is open. No motion. */
-#aim { display: none; position: fixed; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; z-index: 3; pointer-events: none; opacity: .35; }
-#aim::before, #aim::after { content: ""; position: absolute; background: var(--ink); border-radius: 1px; }
-#aim::before { left: 13px; top: 0; width: 2px; height: 100%; -webkit-mask: linear-gradient(#000 0 9px, transparent 9px 19px, #000 19px); mask: linear-gradient(#000 0 9px, transparent 9px 19px, #000 19px); }
-#aim::after { top: 13px; left: 0; height: 2px; width: 100%; -webkit-mask: linear-gradient(90deg, #000 0 9px, transparent 9px 19px, #000 19px); mask: linear-gradient(90deg, #000 0 9px, transparent 9px 19px, #000 19px); }
-body.wheel-open #aim { opacity: .8; z-index: 11; }
-@media (prefers-contrast: more) { #aim { opacity: .6; } }
-
-/* Hover light removed (Markus, Dec 15). Keyboard focus keeps a plain ring. */
-.note-dot:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-
-/* Open node fits the screen (Markus, Dec 15: "I can't see the entire node" on desktop). The card grows with
-   what you write up to most of the screen, then scrolls inside; wider on big screens. */
-.note-ed textarea { max-height: min(calc(100vh - 160px), 640px); overflow-y: auto; }
-.ne-items { max-height: min(calc(100vh - 160px), 640px); }
-@media (min-width: 900px) {
-  .note-ed { width: 400px; }
-  .note-ed.left { margin-left: -418px; transform-origin: 418px 20px; }
-}
-
-/* Your profile (wheel slot 5, Markus picked look 3, Dec 15): a stat-screen over the canvas. Phone: full
-   screen, stacked. Desktop: a wide card, hexagon left, questions right. On this device only. */
-#profile { position: fixed; inset: 0; z-index: 14; background: rgb(254 254 253 / .72); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); display: grid; place-items: stretch; font: 15px/1.4 var(--sans); color: var(--ink); }
-#profile .pf-card { background: var(--card); overflow: auto; overscroll-behavior: contain; padding: calc(16px + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom)); }
-.pf-top { display: flex; align-items: flex-start; gap: 12px; }
-.pf-who { flex: 1; min-width: 0; }
-.pf-h { font: 700 12px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--mut); }
-.pf-name { display: block; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); text-align: left; cursor: text; border-radius: 8px; }
-.pf-scroll { display: block; overflow: hidden; white-space: nowrap; }
-.pf-text { display: inline-block; font: 700 28px/44px var(--sans); }
-.pf-text.empty { color: var(--mut); font-weight: 600; }
-@keyframes pf-glide { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(var(--pf-shift)); } }
-.pf-name.long .pf-text { animation: pf-glide var(--pf-dur, 4s) ease-in-out infinite alternate; }
-.pf-name.long .pf-scroll { -webkit-mask: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 16px), transparent); mask: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 16px), transparent); }
-.pf-name.wrap .pf-scroll { white-space: normal; overflow-wrap: anywhere; }
-.pf-name.wrap .pf-text { line-height: 1.2; }
-@media (prefers-reduced-motion: reduce) { .pf-name.long .pf-text { animation: none; } }
-.pf-in { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: 700 24px var(--sans); padding: 0 10px; }
-.pf-sub { color: var(--mut); font-size: 13px; }
-.pf-x { flex: none; width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
-.pf-hex { display: block; width: 100%; max-width: 420px; margin: 4px auto 0; overflow: visible; }
-.pf-hex .ring { fill: none; stroke: var(--line); stroke-width: 1; }
-.pf-hex .axis { stroke: var(--line); stroke-width: 1; }
-.pf-hex .you { fill: color-mix(in srgb, var(--ink) 12%, transparent); stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
-.pf-hex .tip { fill: var(--ink); }
-.pf-area { cursor: pointer; outline: none; }
-.pf-area rect { fill: transparent; stroke: none; }
-.pf-area text { font: 700 12px var(--sans); letter-spacing: .12em; fill: var(--mut); }
-.pf-area.on text { fill: var(--ink); }
-.pf-area.on rect { fill: var(--bg); stroke: var(--ink); stroke-width: 1.5; }
-.pf-area:focus-visible rect { stroke: var(--acc); stroke-width: 2; }
-.pf-ah { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; }
-.pf-ah b { flex: 1; font-size: 17px; }
-.pf-ah span { color: var(--mut); font-size: 13px; }
-.pf-list { display: grid; }
-.pf-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 4px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font: 15px/1.3 var(--sans); text-align: left; cursor: pointer; }
-.pf-row i { flex: none; display: grid; place-items: center; color: var(--mut); }
-.pf-row.answered i { color: var(--ink); }
-.pf-row.skipped span { color: var(--mut); }
-.pf-row[aria-current] { font-weight: 600; }
-.pf-row[aria-current] i { color: var(--ink); }
-.pf-row:focus-visible, .pf-name:focus-visible, .pf-x:focus-visible, .pf-btn:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-.pf-q { margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: 0 6px 20px rgb(0 0 0 / .08); }
-.pf-qt { font: 600 17px/1.3 var(--sans); margin: 4px 0 10px; }
-.pf-ans { display: block; width: 100%; min-height: 84px; resize: vertical; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--bg); color: var(--ink); font: 16px/1.4 var(--sans); }
-.pf-row2 { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-.pf-priv { flex: 1; min-width: 140px; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mut); }
-.pf-btn { min-height: 44px; padding: 0 18px; border-radius: 22px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 600 14px var(--sans); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.pf-btn.pri { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-@media (min-width: 900px) {
-  #profile { place-items: center; }
-  #profile .pf-card { width: min(1040px, calc(100vw - 48px)); max-height: calc(100vh - 48px); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 12px 40px rgb(0 0 0 / .14); padding: 22px 26px; }
-  .pf-body { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(360px, 1.1fr); gap: 28px; align-items: start; }
-  .pf-hex { margin-top: 20px; }
-}
-
-/* Profile, look 4 (Markus, Dec 15): one question at a time, almost nothing else; the profile itself only
-   once you're done. */
-#profile .pf-card { display: flex; flex-direction: column; }
-.pf-flow { min-height: 100%; }
-.pf-bar { display: flex; align-items: center; gap: 8px; }
-.pf-bar .pf-x[disabled] { opacity: .3; cursor: default; }
-.pf-gap { width: 4px; }
-.pf-one { flex: 1; width: 100%; max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 24px 0 8px; }
-.pf-ico { color: var(--ink); }
-.pf-big { margin: 0 0 8px; font: 600 26px/1.25 var(--sans); }
-.pf-qin { display: block; width: 100%; border: 1px solid var(--line); border-radius: 14px; padding: 14px; background: var(--bg); color: var(--ink); font: 18px/1.4 var(--sans); resize: vertical; }
-input.pf-qin { min-height: 54px; }
-.pf-one .pf-row2 { justify-content: flex-end; margin-top: 6px; }
-.pf-one .pf-btn.pri { min-width: 120px; justify-content: center; }
-.pf-link { align-self: center; min-height: 44px; padding: 0 14px; border: 0; background: none; color: var(--mut); font: 600 14px var(--sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.pf-one .pf-priv, .pf-card > .pf-priv { justify-content: center; flex: none; margin-top: 6px; }
-.pf-areas { display: grid; gap: 18px; margin: 18px 0 12px; }
-.pf-area-b .pf-ah { margin: 0 0 4px; }
-.pf-ansrow { display: grid; gap: 2px; width: 100%; min-height: 44px; padding: 8px 4px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
-.pf-qs { font-size: 12.5px; color: var(--mut); }
-.pf-a { font-size: 16px; overflow-wrap: anywhere; }
-.pf-ansrow.none .pf-a { color: var(--mut); font-style: italic; }
-.pf-ansrow:focus-visible, .pf-link:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-.pf-card > .pf-btn { align-self: flex-start; }
-@media (min-width: 900px) {
-  #profile .pf-card { width: min(760px, calc(100vw - 48px)); }
-  #profile .pf-card.pf-flow { width: min(620px, calc(100vw - 48px)); min-height: min(640px, calc(100vh - 48px)); }
-  .pf-areas { grid-template-columns: 1fr 1fr; column-gap: 28px; }
-}
-/* profile: area rings + editable questions */
-.pf-areab { width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--mut); cursor: pointer; display: grid; place-items: center; border-radius: 50%; }
-.pf-areab[aria-current] { color: var(--ink); }
-.pf-areab[aria-current] .pf-ring .bg { stroke: color-mix(in srgb, var(--ink) 25%, transparent); }
-.pf-areab:focus-visible, .pf-edit:focus-visible, .pf-del:focus-visible { outline: 2px solid var(--acc); outline-offset: 0; }
-.pf-ring { display: block; overflow: visible; }
-.pf-ring .bg { fill: none; stroke: var(--line); stroke-width: 3; }
-.pf-ring .fg { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
-.pf-ring.on { color: var(--ink); }
-.pf-ah .pf-ring { flex: none; color: var(--ink); }
-.pf-edit, .pf-del { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 22px; background: none; color: var(--mut); display: grid; place-items: center; cursor: pointer; }
-.pf-edit[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
-.pf-edit:hover, .pf-del:hover { color: var(--ink); }
-.pf-editrow { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line); padding: 4px 0; }
-.pf-qedit, .pf-new { flex: 1; min-width: 0; min-height: 44px; border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; background: var(--bg); color: var(--ink); font: 16px var(--sans); }
-.pf-new { border-style: solid; background: transparent; }
-.pf-qedit:focus, .pf-new:focus { outline: 2px solid var(--acc); outline-offset: 0; }
-@media (prefers-contrast: more) { .pf-ring .bg { stroke: var(--mut); } }
-.pf-dots { flex: 1; min-width: 0; display: flex; justify-content: center; align-items: center; flex-wrap: nowrap; gap: 2px; }
-@media (max-width: 380px) { .pf-areab { width: 40px; } }
-/* Pinned node (Markus, Dec 15: gravity): a thin ring, so you can tell it won't drift. */
-.note-dot.pinned::after { box-shadow: 0 0 0 2.5px var(--bg), 0 0 0 4px var(--ink); }
-/* Zoomed out (Markus picked 1, Dec 15): nodes melt into their cluster's shape; bonds join shapes. */
-#notes .note-dot::after { opacity: calc(1 - var(--melt, 0)); }
-#notes.melted .note-dot { pointer-events: none; }
-#hulls .shape { opacity: calc(var(--melt, 0) * (1 - var(--unify, 0))); }
-#hulls .whole { opacity: var(--unify, 0); }
-#hulls .bond { stroke: var(--ink); opacity: calc(var(--melt, 0) * .35 * (1 - var(--unify, 0))); stroke-linecap: round; }
-#hulls path.hull-edge.shape, #hulls path.hull-edge.whole { fill: color-mix(in srgb, var(--ink) 22%, var(--bg)); }
-
-/* Open node = a sheet from the bottom (Markus, Dec 15: not a card in the space; nodes don't move aside).
-   Same look and drags as an aspect's overview. Sits on the phone keyboard (--kb). */
-.note-ed {
-  position: fixed; z-index: 11; left: 0; right: 0; top: auto; bottom: var(--kb, 0px); width: auto; margin: 0; scale: none; translate: none;
-  max-height: calc(var(--vvh, 100dvh) - 48px - env(safe-area-inset-top)); overflow: hidden; overscroll-behavior: contain;
-  touch-action: none; will-change: transform; transform-origin: 50% 100%;
-  border-radius: 22px 22px 0 0; border-bottom: 0; box-shadow: 0 -6px 28px rgb(0 0 0 / .12);
-  padding: 6px 20px calc(16px + env(safe-area-inset-bottom));
-}
-.note-ed.full { overflow-y: auto; touch-action: pan-y; }
-.note-ed .ov-grab { width: 36px; height: 5px; border-radius: 3px; background: var(--line); margin: 2px auto 10px; }
-.note-ed textarea, .note-ed .ne-items { max-height: none; }
-.note-ed textarea { min-height: 3.2em; font-size: 17px; }
-.note-ed.left { margin: 0; }
-@media (min-width: 900px) {
-  .note-ed, .note-ed.left { left: 0; right: 0; width: min(640px, calc(100vw - 32px)); margin: 0 auto; bottom: calc(var(--kb, 0px) + 16px); border-radius: 22px; border-bottom: 1px solid var(--line); padding: 14px 24px 18px; }
-  .note-ed .ov-grab { display: none; }
-}
-
-/* Walking an aspect's constellation (Markus, Dec 15): back to it, previous, next. 44 px targets. */
-.ne-walk { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
-.ne-walk button { min-height: 44px; border-radius: 22px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-.nw-back { flex: 1; min-width: 0; gap: 8px; padding: 0 16px 0 10px; font: 600 15px var(--sans); justify-content: flex-start !important; }
-.nw-back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nw-back i { flex: none; width: 18px; height: 3px; border-radius: 2px; }
-.nw-step { flex: none; width: 44px; padding: 0; }
-.ne-walk button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
-#notes.aspect-focus .note-dot:not(.in-aspect) { pointer-events: none; }
-/* Zoomed out, a node that shares nothing nearby stays a plain dot, not a cluster shape. */
-#hulls path.lone { stroke: var(--ink); fill: none; stroke-linecap: round; opacity: calc(var(--melt, 0) * (1 - var(--unify, 0))); }
-/* Loose nodes (no shared aspect) rest in one soft cloud to the side: fainter than a cluster, no rim. */
-#hulls path.hull.cloud { stroke: color-mix(in srgb, var(--ink) 3%, var(--bg)); }
-#hulls path.hull.cloud[d] { fill: color-mix(in srgb, var(--ink) 3%, var(--bg)); }
-/* When a node was made: fixed, quiet, read-only (Markus, Dec 15). */
-.ne-time { display: block; font: 12px/1.3 var(--sans); color: var(--mut); margin: 0 0 8px; user-select: text; }
-/* An aspect in focus: its constellation shows at every zoom; shapes step back behind it. */
-#notes.aspect-focus #hulls { opacity: .3; }
-#notes.aspect-focus .note-dot.in-aspect::after { opacity: 1; }
-#notes.aspect-focus.melted .note-dot.in-aspect { pointer-events: auto; }
-/* Dec 16 cleanup (Markus). Dots shrink as you zoom out, then melt into clusters. */
-.note-dot::after { scale: var(--ds, 1); }
-/* Clusters in their aspect's colour, a centre dot each; bonds join the dots. */
-#hulls path.hull.tint { stroke: color-mix(in srgb, var(--c) 16%, var(--bg)); }
-#hulls path.hull.tint[d] { fill: color-mix(in srgb, var(--c) 16%, var(--bg)); }
-#hulls path.hull-edge.tint, #hulls path.hull-edge.shape.tint { stroke: color-mix(in srgb, var(--c) 45%, var(--bg)); fill: color-mix(in srgb, var(--c) 45%, var(--bg)); }
-#hulls path.core { stroke: var(--c); stroke-linecap: round; fill: none; opacity: calc(var(--melt, 0) * (1 - var(--unify, 0))); }
-#fibres circle.star { stroke: var(--bg); stroke-width: 1.5; }
-/* Move node: the node being moved is ringed until you drag it somewhere. */
-.note-dot.to-move::after { box-shadow: 0 0 0 5px color-mix(in srgb, var(--acc) 40%, transparent); }
-#notes.moving ~ * , #surface:has(#notes.moving) { cursor: move; }
-/* Nodes are stars in a night sky (Markus picked 1 Glow, 2 Flare as a setting; Dec 16). */
-#notes[data-stars] .note-dot::after { width: 8px; height: 8px; margin: -4px 0 0 -4px; }
-#notes[data-stars=glow] .note-dot::after { box-shadow: 0 0 6px 2px color-mix(in srgb, var(--ink) 40%, transparent), 0 0 14px 4px color-mix(in srgb, var(--ink) 14%, transparent); }
-#notes[data-stars=flare] .note-dot::after { box-shadow: 0 0 4px 1px color-mix(in srgb, var(--ink) 35%, transparent); }
-#notes[data-stars=flare] .note-dot::before {
-  content: ""; position: absolute; left: 50%; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; pointer-events: none;
-  scale: var(--ds, 1); opacity: calc(1 - var(--melt, 0));
-  background:
-    linear-gradient(90deg, transparent, color-mix(in srgb, var(--ink) 75%, transparent) 50%, transparent) center / 100% 1px no-repeat,
-    linear-gradient(0deg, transparent, color-mix(in srgb, var(--ink) 75%, transparent) 50%, transparent) center / 1px 100% no-repeat;
-}
-#hulls path.star-core, #hulls path.star-glow, #hulls path.star-ray { stroke: var(--ink); fill: none; stroke-linecap: round; }
-#hulls path.star-core { opacity: var(--melt, 0); }
-#hulls path.star-glow { opacity: calc(var(--melt, 0) * .12); }
-#hulls path.star-ray { opacity: calc(var(--melt, 0) * .6); stroke-linecap: butt; }
-/* iPhone (Markus, Dec 16: "the notes are too low on the screen"): an open node takes at least
-   about two thirds of the screen, so its contents sit higher and have room. */
-@media (max-width: 899px) {
-  .note-ed { min-height: min(64dvh, calc(var(--vvh, 100dvh) - 120px)); }
-}
-/* The sky (Dec 16, 60 fps on phones): one canvas paints stars, cluster shapes and bonds.
-   The node buttons stay on the page as invisible 44 px tap targets with their labels. */
-#sky { position: absolute; left: 0; top: 0; pointer-events: none; transition: opacity .15s; }
-body.wheel-open #sky { opacity: var(--w-dim, .35); }
-#notes .note-dot::after, #notes .note-dot::before { visibility: hidden; }
-#sky-shapes { position: absolute; display: none; pointer-events: none; transform-origin: 0 0; will-change: transform; transition: opacity .15s; }
-body.wheel-open #sky-shapes { opacity: var(--w-dim, .35) !important; }
-/* The day stream (Dec 16): a hairline above each day and its date, quiet. */
-#hulls path.day-line { stroke: var(--line); fill: none; }
-#hulls text.day-name { fill: var(--mut); font-family: var(--sans); font-weight: 600; }
-/* Each day a little constellation (Dec 16). */
-#hulls path.day-link { stroke: var(--ink); opacity: .28; fill: none; stroke-linejoin: round; }
-/* Where a node was made (Dec 17): quiet, under its time. Tapping opens Maps. */
-.note-ed .ne-place { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; color: var(--mut); font: 13px var(--sans); text-decoration: none; }
-.note-ed .ne-place:focus-visible { outline: 2px solid var(--acc); border-radius: 6px; }
-/* Speak (where the viewer offers dictation): a 44 px round button in the node's bar. */
-.note-ed .ne-mic { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--mut); display: grid; place-items: center; cursor: pointer; }
-.note-ed .ne-mic.on { background: color-mix(in srgb, var(--acc) 16%, transparent); color: var(--acc); }
-/* Find (canvas wheel, down; Dec 17): a panel at the top, so the keyboard never covers it. 44 px rows. */
-#find {
-  position: fixed; z-index: 14; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 12px); transform: translateX(-50%);
-  width: min(520px, calc(100vw - 24px)); max-height: calc(var(--vvh, 100vh) - 24px - env(safe-area-inset-top, 0px)); display: flex; flex-direction: column;
-  background: var(--card); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 10px 40px rgb(0 0 0 / .18); overflow: hidden;
-}
-#find .fh { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; }
-#find .fh i { display: grid; place-items: center; color: var(--mut); }
-#find input { flex: 1; min-width: 0; height: 44px; border: 0; background: transparent; color: var(--ink); font: 17px var(--sans); outline: none; }
-#find input::-webkit-search-cancel-button { display: none; }
-#find .hx { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--mut); display: grid; place-items: center; cursor: pointer; }
-#find .fl { overflow: auto; padding: 0 8px 8px; }
-#find .fl:empty { display: none; }
-#find .hrow { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 14px; background: transparent; color: var(--ink); font: 15px var(--sans); text-align: left; cursor: pointer; }
-#find .hrow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#find .hrow time { flex: none; color: var(--mut); font-size: 13px; }
-#find .hrow:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
-#find .hrow:focus-visible { outline: 2px solid var(--acc); outline-offset: -2px; }
-#find .fnone { margin: 4px 12px 12px; color: var(--mut); font: 15px var(--sans); }
-@media (prefers-contrast: more) { #find { border-color: var(--ink); } }
-/* Reading an open node (Markus, Dec 17): no caret, no remove buttons; the pencil (44 px) turns editing on. */
-.note-ed .ne-edit { margin-left: auto; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--mut); display: none; place-items: center; cursor: pointer; }
-.note-ed.reading .ne-edit { display: grid; }
-.note-ed .ne-edit:hover, .note-ed .ne-edit:focus-visible { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
-.note-ed.reading textarea { caret-color: transparent; cursor: default; }
-.note-ed.reading .nx { display: none; }
-.note-ed.plain.reading .ne-bar { display: flex; }
-.note-ed.plain .ne-tog, .note-ed.plain .ne-by { display: none; }
-/* The spine (Markus picked 3, Dec 17): one quiet line, a small open mark per day. */
-#hulls path.day-spine { stroke: var(--ink); opacity: .18; fill: none; }
-#hulls circle.day-mark { fill: var(--bg); stroke: var(--mut); }
-/* Daylight colours (Dec 17). Quiet: the wash never competes with the nodes. */
-:root { --night: #dcdbe6; --dawn: #fbe8c4; --noon: #ffffff; --dusk: #e6dcec; }
-@media (prefers-color-scheme: dark) { :root { --night: #0d0d14; --dawn: #3a2e1c; --noon: #18181a; --dusk: #2a2233; } }
-#hulls rect.day-light { pointer-events: none; stroke: none; fill: url(#daylight); }
+#toast svg { flex: none; }
+@media (prefers-contrast: more) { .seg, .chip { border-width: 2px; } .row small, .when { color: var(--ink); } }

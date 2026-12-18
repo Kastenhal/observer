@@ -1,0 +1,1032 @@
+//! The app as workshopped with Markus on Dec 18: spaces, moments, aspects, links, a still layout, Find.
+//!
+//! "Nodes are loose thoughts; Observer connects loose thoughts."
+//!
+//! - A [`Space`] is its own canvas: your life, or a world you are building (like the story Sela).
+//! - A [`Moment`] is one node: your words, a creation time that never changes, a spot on the canvas.
+//!   Life moments are snapshots and are never edited. World moments can be revised, and stay one node
+//!   with stacked versions.
+//! - Observer splits a moment into idea segments ([`segments`]) and finds the aspects each one
+//!   mentions (people, places, things...). Aspects come only from your words, never from guesses.
+//! - An aspect mentioned twice in a space becomes an aspect node ([`Anchor`]): a fixed spot that
+//!   moments settle near. Layout is "a static chain of thoughts": a moment settles once ([`Book::settle`])
+//!   and then never moves, unless you move or pin it.
+//! - Links have two layers ([`LinkKind`]): shared aspects, and cause and effect. In life, cause links
+//!   come only from your own "because". In worlds Observer may point them out too. Never writes for you.
+//!
+//! Everything here is plain Rust with tests; the browser side (observer-web) only draws it.
+
+use crate::aspects::{self, AKind, Found};
+use crate::Pt;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+pub const LIFE: &str = "life";
+/// At most this many spaces (the Spaces wheel has five slots besides Back).
+pub const MAX_SPACES: usize = 5;
+/// An aspect becomes its own node once it comes up this many times in a space.
+pub const ANCHOR_AT: usize = 2;
+/// Icons a space can wear (line icons, Lucide names).
+pub const SPACE_ICONS: &[&str] = &["sun", "feather", "flame", "moon", "mountain", "waves", "leaf", "compass", "castle", "book-open", "globe", "shell"];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SpaceKind {
+    /// Your days. Moments are snapshots; cause links only from your own words.
+    #[default]
+    Life,
+    /// A world you build. Moments can be revised (versions); Observer may point out causes.
+    World,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Space {
+    pub id: String,
+    pub name: String,
+    pub icon: String,
+    pub kind: SpaceKind,
+    /// The cause-and-effect layer: on by default in worlds, off in life.
+    pub cause: bool,
+    /// Where you last looked in this space (x, y, zoom).
+    #[serde(default)]
+    pub view: Option<(f64, f64, f64)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Version {
+    pub text: String,
+    pub at: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Moment {
+    pub id: String,
+    pub space: String,
+    /// When you made it (ms since 1970). Locked: nothing ever changes it.
+    pub created: f64,
+    /// Your words (in a world: the latest version).
+    pub text: String,
+    /// Earlier versions, oldest first (worlds only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<Version>,
+    pub x: f64,
+    pub y: f64,
+    /// Settled already: its spot is final.
+    #[serde(default)]
+    pub placed: bool,
+    /// Pinned, or moved by hand: it stays exactly here (it still gets links).
+    #[serde(default)]
+    pub pinned: bool,
+    /// You have opened it since Observer caught its ideas (the quiet count goes away).
+    #[serde(default)]
+    pub seen: bool,
+    /// Made by talking: the original audio is kept with it.
+    #[serde(default)]
+    pub recording: bool,
+    /// Aspects named for it from outside the text (sample data, or Claude later), each checked against the words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub given: Vec<Found>,
+    /// Links you drew yourself (ids of other moments).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<String>,
+    /// Causes Observer pointed out in a world (ids of moments this one follows from).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub causes: Vec<String>,
+    /// A scene pulled out of a life moment: that moment's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// Part of the try-out data (one switch takes it all away again).
+    #[serde(default)]
+    pub sample: bool,
+}
+
+impl Moment {
+    pub fn pos(&self) -> Pt {
+        Pt::new(self.x, self.y)
+    }
+    /// Every version's words, newest last.
+    pub fn all_versions(&self) -> Vec<&str> {
+        self.versions.iter().map(|v| v.text.as_str()).chain(std::iter::once(self.text.as_str())).collect()
+    }
+}
+
+/// An aspect node: a person, place, thing... that came up at least twice in a space. It gets a spot
+/// once and keeps it, so moments about it gather around it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Anchor {
+    pub space: String,
+    pub key: String,
+    pub name: String,
+    pub kind: AKind,
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Anchor {
+    pub fn pos(&self) -> Pt {
+        Pt::new(self.x, self.y)
+    }
+}
+
+/// One idea Observer caught in a moment, with the aspects it mentions.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seg {
+    pub text: String,
+    pub aspects: Vec<Asp>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Asp {
+    pub key: String,
+    pub name: String,
+    pub kind: AKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum LinkKind {
+    /// Both mention this aspect (its key).
+    Aspect(String),
+    /// This moment follows from the other (Observer's, worlds only, or your "because").
+    CauseFrom,
+    /// The other follows from this one.
+    CauseTo,
+    /// You drew it.
+    Yours,
+    /// A scene pulled from a life moment, or the life moment it came from.
+    Scene,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Link {
+    pub other: String,
+    pub kind: LinkKind,
+    /// The segment of this moment it comes from, if any.
+    pub seg: Option<usize>,
+    /// Your words said so ("because"): not Observer's suggestion.
+    pub yours: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Book {
+    pub spaces: Vec<Space>,
+    pub moments: Vec<Moment>,
+    #[serde(default)]
+    pub anchors: Vec<Anchor>,
+    #[serde(default)]
+    pub trash: Vec<Moment>,
+    pub current: String,
+}
+
+/* ---------- words ---------- */
+
+/// Words the device's rules may catch that are never aspects (capitalised starters, adjectives).
+const NOT_ASPECTS: &[&str] = &[
+    "because", "year", "at", "after", "before", "when", "then", "so", "but", "and", "later", "today", "yesterday", "tomorrow",
+    "i", "we", "elder", "younger", "older", "first", "last", "next", "other", "same", "whole", "only", "maybe", "also", "still",
+    "coffee", "long", "short", "bad", "good", "great", "nice", "lunch", "dinner", "breakfast", "morning", "evening", "night", "home",
+    "just", "really", "finally", "again", "everything", "nothing", "something", "everyone", "someone",
+];
+
+/// A key that matches across moments: lowercase, no "the", no "'s", singular-ish.
+pub fn akey(name: &str) -> String {
+    let mut k = name.trim().to_lowercase();
+    for p in ["the ", "a ", "an ", "my ", "our "] {
+        if let Some(r) = k.strip_prefix(p) {
+            k = r.to_string();
+        }
+    }
+    if let Some(r) = k.strip_suffix("'s") {
+        k = r.to_string();
+    }
+    let k: Vec<String> = k.split_whitespace().map(singular).collect();
+    k.join(" ")
+}
+
+fn singular(w: &str) -> String {
+    let w = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '-');
+    if w.len() > 4 && w.ends_with('s') && !["ss", "us", "is", "as", "os", "ys"].iter().any(|e| w.ends_with(e)) {
+        w[..w.len() - 1].to_string()
+    } else {
+        w.to_string()
+    }
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '-'))
+        .filter(|w| !w.is_empty())
+        .map(|w| singular(&w.to_lowercase().replace("'s", "")))
+        .collect()
+}
+
+/// Does `text` say this aspect (whole words)?
+pub fn says(text: &str, key: &str) -> bool {
+    let need: Vec<&str> = key.split_whitespace().collect();
+    if need.is_empty() {
+        return false;
+    }
+    let have = words(text);
+    have.windows(need.len()).any(|w| w.iter().zip(&need).all(|(a, b)| a == b))
+}
+
+/// One ramble, split into ideas: sentences, and long sentences at "and then" / "but" / "also".
+/// Tiny bits join the idea before them.
+pub fn segments(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let flush = |cur: &mut String, out: &mut Vec<String>| {
+        let t = cur.trim().trim_start_matches([',', ';', '-']).trim().to_string();
+        cur.clear();
+        if t.is_empty() {
+            return;
+        }
+        if t.split_whitespace().count() < 3 {
+            if let Some(last) = out.last_mut() {
+                last.push(' ');
+                last.push_str(&t);
+                return;
+            }
+        }
+        out.push(t);
+    };
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        cur.push(c);
+        let end = matches!(c, '.' | '!' | '?' | ';' | '\n') && chars.get(i + 1).is_none_or(|n| n.is_whitespace());
+        if end {
+            flush(&mut cur, &mut out);
+        } else if c == ' ' && cur.split_whitespace().count() >= 7 {
+            // Long run-on (how people talk): break before a joining word.
+            let rest: String = chars[i + 1..].iter().take(12).collect::<String>().to_lowercase();
+            if ["and then ", "but ", "also ", "anyway ", "after that "].iter().any(|j| rest.starts_with(j)) {
+                flush(&mut cur, &mut out);
+            }
+        }
+        i += 1;
+    }
+    flush(&mut cur, &mut out);
+    out
+}
+
+/* ---------- the book ---------- */
+
+impl Book {
+    pub fn new() -> Self {
+        Book { spaces: vec![Space { id: LIFE.into(), name: "Life".into(), icon: "sun".into(), kind: SpaceKind::Life, cause: false, view: None }], current: LIFE.into(), ..Default::default() }
+    }
+
+    pub fn space(&self, id: &str) -> Option<&Space> {
+        self.spaces.iter().find(|s| s.id == id)
+    }
+    pub fn space_mut(&mut self, id: &str) -> Option<&mut Space> {
+        self.spaces.iter_mut().find(|s| s.id == id)
+    }
+    pub fn here(&self) -> &Space {
+        self.space(&self.current).or(self.spaces.first()).expect("a space")
+    }
+    pub fn get(&self, id: &str) -> Option<&Moment> {
+        self.moments.iter().find(|m| m.id == id)
+    }
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut Moment> {
+        self.moments.iter_mut().find(|m| m.id == id)
+    }
+    pub fn in_space<'a>(&'a self, space: &'a str) -> impl Iterator<Item = &'a Moment> + 'a {
+        self.moments.iter().filter(move |m| m.space == space)
+    }
+    pub fn anchors_in<'a>(&'a self, space: &'a str) -> impl Iterator<Item = &'a Anchor> + 'a {
+        self.anchors.iter().filter(move |a| a.space == space)
+    }
+    pub fn anchor(&self, space: &str, key: &str) -> Option<&Anchor> {
+        self.anchors.iter().find(|a| a.space == space && a.key == key)
+    }
+
+    /// A new space (a world), empty, up to [`MAX_SPACES`]. Returns its id.
+    pub fn add_space(&mut self, id: String, name: &str, icon: &str) -> Option<String> {
+        if self.spaces.len() >= MAX_SPACES {
+            return None;
+        }
+        let name = name.trim();
+        let name = if name.is_empty() { "Untitled" } else { name };
+        self.spaces.push(Space { id: id.clone(), name: name.chars().take(40).collect(), icon: icon.into(), kind: SpaceKind::World, cause: true, view: None });
+        Some(id)
+    }
+
+    /// The ideas Observer caught in a moment, each with the aspects it mentions.
+    pub fn segs(&self, m: &Moment) -> Vec<Seg> {
+        let known: Vec<&Anchor> = self.anchors_in(&m.space).collect();
+        let texts = segments(&m.text);
+        let mut segs: Vec<Seg> = texts.into_iter().map(|t| Seg { text: t, aspects: Vec::new() }).collect();
+        if segs.is_empty() {
+            return segs;
+        }
+        let add = |s: &mut Seg, a: Asp| {
+            if a.key.len() >= 2 && !s.aspects.iter().any(|b| b.key == a.key) {
+                s.aspects.push(a);
+            }
+        };
+        // Named for it (samples, later Claude): kept only where its words say so.
+        for f in &m.given {
+            let key = akey(&f.name);
+            let mut placed = false;
+            for s in segs.iter_mut() {
+                if says(&s.text, &key) {
+                    add(s, Asp { key: key.clone(), name: f.name.clone(), kind: f.kind });
+                    placed = true;
+                }
+            }
+            let _ = placed; // never assumed: a name the words don't say is left out
+        }
+        for s in segs.iter_mut() {
+            // Aspects this space already knows, wherever the words say them.
+            for a in &known {
+                if says(&s.text, &a.key) {
+                    add(s, Asp { key: a.key.clone(), name: a.name.clone(), kind: a.kind });
+                }
+            }
+            // Names and places the device's own rules find.
+            for a in aspects::extract(&s.text) {
+                let key = akey(&a.name);
+                if NOT_ASPECTS.contains(&key.as_str()) {
+                    continue;
+                }
+                // A single capitalised word that only starts the sentence ("Quick test...") is usually not a name.
+                let first = s.text.split_whitespace().next().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric())).unwrap_or("");
+                if !a.name.contains(' ') && first == a.name && !s.text[first.len()..].contains(&a.name) {
+                    continue;
+                }
+                let name = a.name.strip_prefix("the ").map(|n| format!("the {n}")).unwrap_or(a.name.clone());
+                add(s, Asp { key, name, kind: a.kind });
+            }
+        }
+        segs
+    }
+
+    /// Every aspect a moment mentions, once.
+    pub fn aspects_of(&self, m: &Moment) -> Vec<Asp> {
+        let mut out: Vec<Asp> = Vec::new();
+        for s in self.segs(m) {
+            for a in s.aspects {
+                if !out.iter().any(|b| b.key == a.key) {
+                    out.push(a);
+                }
+            }
+        }
+        out
+    }
+
+    /// Which moments mention each aspect, per key, in a space.
+    pub fn mentions(&self, space: &str) -> HashMap<String, Vec<String>> {
+        let mut out: HashMap<String, Vec<String>> = HashMap::new();
+        for m in self.in_space(space) {
+            for a in self.aspects_of(m) {
+                out.entry(a.key).or_default().push(m.id.clone());
+            }
+        }
+        out
+    }
+
+    fn free_spot(&self, space: &str, around: Pt, start_r: f64, skip: &str, gap_m: f64, gap_a: f64) -> Pt {
+        let others: Vec<Pt> = self.in_space(space).filter(|m| m.id != skip && m.placed).map(|m| m.pos()).collect();
+        let anchors: Vec<Pt> = self.anchors_in(space).map(|a| a.pos()).collect();
+        let ok = |p: Pt| others.iter().all(|o| (*o - p).len() >= gap_m) && anchors.iter().all(|o| (*o - p).len() >= gap_a);
+        // A spiral out from the spot: the first free place on it. Same answer every time (no randomness).
+        let golden = 2.399_963_229_728_653;
+        for i in 0..900 {
+            let r = if i == 0 { start_r } else { start_r + (i as f64).sqrt() * 9.0 };
+            let a = i as f64 * golden + 0.6;
+            let p = Pt::new((around.x + r * a.cos()).round(), (around.y + r * a.sin()).round());
+            if ok(p) {
+                return p;
+            }
+        }
+        around
+    }
+
+    /// Settle a moment once (Dec 18 layout): it sits near the aspect nodes it mentions, or, if it
+    /// mentions none, next to the moment before it (a chain). An aspect mentioned for the second time
+    /// gets its own node first. Pinned moments stay put. Returns where it settled.
+    pub fn settle(&mut self, id: &str) -> Option<Pt> {
+        let m = self.get(id)?.clone();
+        let space = m.space.clone();
+        let mentions = self.mentions(&space);
+        // New aspect nodes, for aspects that now come up often enough.
+        for a in self.aspects_of(&m) {
+            let ids = mentions.get(&a.key).cloned().unwrap_or_default();
+            if ids.len() < ANCHOR_AT || self.anchor(&space, &a.key).is_some() {
+                continue;
+            }
+            let pts: Vec<Pt> = ids.iter().filter(|i| *i != id).filter_map(|i| self.get(i)).filter(|o| o.placed).map(|o| o.pos()).collect();
+            let near = if pts.is_empty() { m.pos() } else { centroid(&pts) };
+            let at = self.free_spot(&space, near, 60.0, id, 40.0, 120.0);
+            self.anchors.push(Anchor { space: space.clone(), key: a.key.clone(), name: a.name.clone(), kind: a.kind, x: at.x, y: at.y });
+        }
+        if m.pinned {
+            if let Some(mm) = self.get_mut(id) {
+                mm.placed = true;
+            }
+            return Some(m.pos());
+        }
+        let mine: Vec<Pt> = self.aspects_of(&m).iter().filter_map(|a| self.anchor(&space, &a.key)).map(|a| a.pos()).collect();
+        let home = if !mine.is_empty() {
+            self.free_spot(&space, centroid(&mine), 46.0, id, 26.0, 34.0)
+        } else {
+            // A thought with no known aspect: next in the chain after the last one you made.
+            let prev = self.in_space(&space).filter(|o| o.id != id && o.placed && o.created <= m.created).max_by(|a, b| a.created.total_cmp(&b.created));
+            match prev {
+                Some(p) => self.free_spot(&space, p.pos() + Pt::new(40.0, 28.0), 0.0, id, 26.0, 34.0),
+                None if self.in_space(&space).any(|o| o.placed && o.id != id) => self.free_spot(&space, Pt::ZERO, 0.0, id, 26.0, 34.0),
+                None => Pt::ZERO,
+            }
+        };
+        let mm = self.get_mut(id)?;
+        mm.x = home.x;
+        mm.y = home.y;
+        mm.placed = true;
+        Some(home)
+    }
+
+    /// Aspect nodes nothing mentions any more (after a trash) go away.
+    pub fn tidy_anchors(&mut self) {
+        let mut keep: HashSet<(String, String)> = HashSet::new();
+        let spaces: Vec<String> = self.spaces.iter().map(|s| s.id.clone()).collect();
+        for s in &spaces {
+            for (k, ids) in self.mentions(s) {
+                if ids.len() >= ANCHOR_AT {
+                    keep.insert((s.clone(), k));
+                }
+            }
+        }
+        self.anchors.retain(|a| keep.contains(&(a.space.clone(), a.key.clone())));
+    }
+
+    /// The aspect keys a "because" clause names: the words after it.
+    fn because_keys(&self, m: &Moment, seg: &Seg, world: bool) -> Vec<String> {
+        let lower = seg.text.to_lowercase();
+        let leads: &[&str] = if world { &["because of ", "because ", "since ", "after ", "so "] } else { &["because of ", "because "] };
+        let Some(at) = leads.iter().filter_map(|l| lower.find(l).map(|i| i + l.len())).min() else { return Vec::new() };
+        let clause = &seg.text[at.min(seg.text.len())..];
+        let _ = m;
+        seg.aspects.iter().filter(|a| says(clause, &a.key)).map(|a| a.key.clone()).collect()
+    }
+
+    /// Everything a moment links to. Aspect links per segment; cause links if the space has them on;
+    /// links you drew; and scenes pulled from life.
+    pub fn links(&self, id: &str) -> Vec<Link> {
+        let Some(m) = self.get(id) else { return Vec::new() };
+        let Some(space) = self.space(&m.space) else { return Vec::new() };
+        let world = space.kind == SpaceKind::World;
+        let mut out: Vec<Link> = Vec::new();
+        let push = |l: Link, out: &mut Vec<Link>| {
+            if l.other != id && !out.iter().any(|o| o.other == l.other && o.kind == l.kind) {
+                out.push(l);
+            }
+        };
+        let segs = self.segs(m);
+        let others: Vec<(&Moment, Vec<Asp>)> = self.in_space(&m.space).filter(|o| o.id != id).map(|o| (o, self.aspects_of(o))).collect();
+        for (i, s) in segs.iter().enumerate() {
+            for a in &s.aspects {
+                for (o, oa) in &others {
+                    if oa.iter().any(|b| b.key == a.key) {
+                        push(Link { other: o.id.clone(), kind: LinkKind::Aspect(a.key.clone()), seg: Some(i), yours: false }, &mut out);
+                    }
+                }
+            }
+        }
+        if space.cause {
+            // Your own "because" (life and worlds): the newest earlier moment about what you named.
+            for (i, s) in segs.iter().enumerate() {
+                let keys = self.because_keys(m, s, world);
+                if keys.is_empty() {
+                    continue;
+                }
+                let cause = others
+                    .iter()
+                    .filter(|(o, oa)| o.created < m.created && oa.iter().any(|b| keys.contains(&b.key)))
+                    .max_by(|a, b| a.0.created.total_cmp(&b.0.created));
+                if let Some((o, _)) = cause {
+                    push(Link { other: o.id.clone(), kind: LinkKind::CauseFrom, seg: Some(i), yours: true }, &mut out);
+                }
+            }
+            // Moments whose "because" points at this one.
+            for (o, _) in &others {
+                if o.created <= m.created {
+                    continue;
+                }
+                let osegs = self.segs(o);
+                for s in &osegs {
+                    let keys = self.because_keys(o, s, world);
+                    if keys.is_empty() {
+                        continue;
+                    }
+                    let best = self
+                        .in_space(&m.space)
+                        .filter(|c| c.id != o.id && c.created < o.created && self.aspects_of(c).iter().any(|b| keys.contains(&b.key)))
+                        .max_by(|a, b| a.created.total_cmp(&b.created));
+                    if best.is_some_and(|b| b.id == id) {
+                        push(Link { other: o.id.clone(), kind: LinkKind::CauseTo, seg: None, yours: true }, &mut out);
+                    }
+                }
+            }
+            // Observer's suggestions: worlds only, never in life.
+            if world {
+                for c in &m.causes {
+                    push(Link { other: c.clone(), kind: LinkKind::CauseFrom, seg: None, yours: false }, &mut out);
+                }
+                for (o, _) in &others {
+                    if o.causes.iter().any(|c| c == id) {
+                        push(Link { other: o.id.clone(), kind: LinkKind::CauseTo, seg: None, yours: false }, &mut out);
+                    }
+                }
+            }
+        }
+        for o in &m.links {
+            push(Link { other: o.clone(), kind: LinkKind::Yours, seg: None, yours: true }, &mut out);
+        }
+        for o in self.moments.iter().filter(|o| o.links.iter().any(|l| l == id)) {
+            push(Link { other: o.id.clone(), kind: LinkKind::Yours, seg: None, yours: true }, &mut out);
+        }
+        if let Some(f) = &m.from {
+            push(Link { other: f.clone(), kind: LinkKind::Scene, seg: None, yours: false }, &mut out);
+        }
+        for o in self.moments.iter().filter(|o| o.from.as_deref() == Some(id)) {
+            push(Link { other: o.id.clone(), kind: LinkKind::Scene, seg: None, yours: false }, &mut out);
+        }
+        // Links must point at moments that still exist.
+        out.retain(|l| self.get(&l.other).is_some());
+        out
+    }
+
+    /// Draw a link yourself (Link on the node wheel). False if it was there already or is to itself.
+    pub fn link(&mut self, a: &str, b: &str) -> bool {
+        if a == b || self.get(b).is_none() {
+            return false;
+        }
+        let have = self.get(a).is_some_and(|m| m.links.iter().any(|l| l == b)) || self.get(b).is_some_and(|m| m.links.iter().any(|l| l == a));
+        if have {
+            return false;
+        }
+        match self.get_mut(a) {
+            Some(m) => {
+                m.links.push(b.to_string());
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A life moment that mentions a world (its name, or "scene" when there is one world) gives that
+    /// world a scene: the segment, kept in the day node too, linked both ways. Returns the new ids.
+    pub fn pull_scenes(&mut self, id: &str, mut new_id: impl FnMut() -> String, now: f64) -> Vec<String> {
+        let Some(m) = self.get(id).cloned() else { return Vec::new() };
+        if self.space(&m.space).is_none_or(|s| s.kind != SpaceKind::Life) {
+            return Vec::new();
+        }
+        let worlds: Vec<Space> = self.spaces.iter().filter(|s| s.kind == SpaceKind::World).cloned().collect();
+        let mut made = Vec::new();
+        for seg in segments(&m.text) {
+            let lower = seg.to_lowercase();
+            let named = worlds.iter().find(|w| says(&seg, &akey(&w.name)));
+            let world = named.or_else(|| if worlds.len() == 1 && lower.contains("scene") { worlds.first() } else { None });
+            let Some(w) = world else { continue };
+            if self.moments.iter().any(|o| o.space == w.id && o.from.as_deref() == Some(id) && o.text == seg) {
+                continue;
+            }
+            let nid = new_id();
+            self.moments.push(Moment {
+                id: nid.clone(),
+                space: w.id.clone(),
+                created: now,
+                text: seg.clone(),
+                versions: Vec::new(),
+                x: 0.0,
+                y: 0.0,
+                placed: false,
+                pinned: false,
+                seen: false,
+                recording: false,
+                given: m.given.clone(),
+                links: Vec::new(),
+                causes: Vec::new(),
+                from: Some(id.to_string()),
+                sample: m.sample,
+            });
+            self.settle(&nid);
+            made.push(nid);
+        }
+        made
+    }
+
+    /// Revise a world moment: the old words become a version underneath. Life moments never change.
+    pub fn revise(&mut self, id: &str, text: &str, now: f64) -> bool {
+        let world = self.get(id).and_then(|m| self.space(&m.space)).is_some_and(|s| s.kind == SpaceKind::World);
+        let Some(m) = self.get_mut(id) else { return false };
+        let text = text.trim();
+        if !world || text.is_empty() || text == m.text {
+            return false;
+        }
+        let old = std::mem::replace(&mut m.text, text.to_string());
+        m.versions.push(Version { text: old, at: now });
+        m.seen = false;
+        true
+    }
+
+    /// Trash a moment (kept; undo brings it back).
+    pub fn trash(&mut self, id: &str) -> bool {
+        let Some(i) = self.moments.iter().position(|m| m.id == id) else { return false };
+        let m = self.moments.remove(i);
+        self.trash.push(m);
+        self.tidy_anchors();
+        true
+    }
+
+    /// Find (Dec 18): every word you type appears in the moment (any version) or its aspects.
+    /// Searches the spaces given (the current one, plus any added as tags). Newest first.
+    pub fn find(&self, q: &str, spaces: &[String]) -> Vec<String> {
+        let want: Vec<String> = q.split_whitespace().map(|w| w.to_lowercase()).collect();
+        let mut hits: Vec<&Moment> = self
+            .moments
+            .iter()
+            .filter(|m| spaces.contains(&m.space))
+            .filter(|m| {
+                if want.is_empty() {
+                    return true;
+                }
+                let mut hay = m.all_versions().join(" ").to_lowercase();
+                for a in self.aspects_of(m) {
+                    hay.push(' ');
+                    hay.push_str(&a.name.to_lowercase());
+                }
+                want.iter().all(|w| hay.contains(w.as_str()))
+            })
+            .collect();
+        hits.sort_by(|a, b| b.created.total_cmp(&a.created));
+        hits.into_iter().map(|m| m.id.clone()).collect()
+    }
+
+    /// The moments that mention an aspect in a space, newest first.
+    pub fn about(&self, space: &str, key: &str) -> Vec<String> {
+        let mut v: Vec<&Moment> = self.in_space(space).filter(|m| self.aspects_of(m).iter().any(|a| a.key == key)).collect();
+        v.sort_by(|a, b| b.created.total_cmp(&a.created));
+        v.into_iter().map(|m| m.id.clone()).collect()
+    }
+
+    /// Take the try-out data away (your own moments stay).
+    pub fn remove_samples(&mut self) {
+        self.moments.retain(|m| !m.sample);
+        self.trash.retain(|m| !m.sample);
+        let used: HashSet<String> = self.moments.iter().map(|m| m.space.clone()).collect();
+        self.spaces.retain(|s| s.id == LIFE || used.contains(&s.id) || !s.id.starts_with("s-"));
+        if self.space(&self.current).is_none() {
+            self.current = LIFE.into();
+        }
+        for m in self.moments.iter_mut() {
+            m.links.retain(|_| true);
+        }
+        let ids: HashSet<String> = self.moments.iter().map(|m| m.id.clone()).collect();
+        for m in self.moments.iter_mut() {
+            m.links.retain(|l| ids.contains(l));
+        }
+        self.tidy_anchors();
+    }
+
+    pub fn has_samples(&self) -> bool {
+        self.moments.iter().any(|m| m.sample)
+    }
+
+    /// Add the try-out data: a few days of life and the world of Sela, settled in the order made.
+    pub fn add_samples(&mut self, now: f64) {
+        if self.has_samples() {
+            return;
+        }
+        let day = 86_400_000.0;
+        let hr = 3_600_000.0;
+        if self.space("s-sela").is_none() && self.spaces.len() < MAX_SPACES {
+            self.spaces.push(Space { id: "s-sela".into(), name: "Sela".into(), icon: "feather".into(), kind: SpaceKind::World, cause: true, view: None });
+        }
+        let f = |n: &str, k: AKind| Found { name: n.into(), kind: k };
+        use AKind::*;
+        let start = (now / day).floor() * day - 3.0 * day;
+        // Sela first, so its scenes exist before life mentions them.
+        let sela: Vec<(&str, f64, &str, Vec<Found>, Vec<&str>, Vec<&str>)> = vec![
+            ("s-s1", 0.2, "At dawn the two brothers walk the beach. The younger one stacks stones at the waterline, one for every person they lost.", vec![f("brothers", Person), f("beach", Place), f("stones", Thing)], vec![], vec![]),
+            ("s-s2", 0.4, "The Order lands at night. They burn the village, and the fire can be seen from the beach for miles.", vec![f("the Order", Person), f("village", Place), f("fire", Thing), f("beach", Place)], vec![], vec![]),
+            ("s-s3", 0.6, "Because of the fire, the brothers are split up. The elder brother is taken by the Order.", vec![f("fire", Thing), f("brothers", Person), f("the Order", Person)], vec!["s-s2"], vec![]),
+            ("s-s4", 1.1, "The elder brother learns that the Order collects stones that hold memories.", vec![f("brothers", Person), f("the Order", Person), f("stones", Thing), f("memories", Thing)], vec!["s-s3"], vec![]),
+            ("s-s5", 1.3, "The younger brother keeps beach sand in his pocket so he never forgets home.", vec![f("brothers", Person), f("beach", Place), f("sand", Thing)], vec![], vec![]),
+            ("s-s6", 1.8, "Years later the elder finds a stack of stones in the Order's vault and knows his brother is alive.", vec![f("stones", Thing), f("the Order", Person), f("brothers", Person)], vec!["s-s1", "s-s4"], vec![]),
+            ("s-s7", 2.3, "The brothers meet again by the fire, and neither of them speaks first.", vec![f("brothers", Person), f("fire", Thing)], vec!["s-s6"], vec!["The brothers meet again on the beach.", "The brothers meet again on the beach, at night."]),
+        ];
+        for (id, d, text, given, causes, versions) in sela {
+            let created = start + d * day;
+            self.moments.push(Moment {
+                id: id.into(),
+                space: "s-sela".into(),
+                created,
+                text: text.into(),
+                versions: versions.iter().enumerate().map(|(i, t)| Version { text: (*t).into(), at: created - (versions.len() - i) as f64 * hr }).collect(),
+                x: 0.0,
+                y: 0.0,
+                placed: false,
+                pinned: false,
+                seen: true,
+                recording: false,
+                given,
+                links: Vec::new(),
+                causes: causes.iter().map(|c| c.to_string()).collect(),
+                from: None,
+                sample: true,
+            });
+            self.settle(id);
+        }
+        let life: Vec<(&str, f64, &str, Vec<Found>, bool)> = vec![
+            ("s-l1", 0.0 * day + 8.2 * hr, "Coffee with Jonas at the harbour before work. He is nervous about the new job.", vec![f("Jonas", Person), f("harbour", Place), f("work", Thing), f("job", Thing)], false),
+            ("s-l2", 0.0 * day + 18.5 * hr, "Long run along the beach. My legs felt heavy but my head cleared.", vec![f("beach", Place), f("run", Activity)], true),
+            ("s-l3", 1.0 * day + 14.0 * hr, "Work was slow, so I spent the afternoon sketching instead.", vec![f("work", Thing), f("sketching", Activity)], false),
+            ("s-l4", 1.0 * day + 21.0 * hr, "Called mum. She asked about Jonas again. I felt guilty because I have not visited her in weeks.", vec![f("mum", Person), f("Jonas", Person), f("guilty", Feeling)], true),
+            ("s-l5", 2.0 * day + 7.5 * hr, "Bad sleep. Woke up at four thinking about work.", vec![f("sleep", Thing), f("work", Thing)], false),
+            ("s-l6", 2.0 * day + 17.8 * hr, "Walked on the beach after work. The waves made me think of the Sela scene where the brothers stack stones by the water.", vec![f("beach", Place), f("work", Thing), f("brothers", Person), f("stones", Thing)], true),
+            ("s-l7", 3.0 * day + 8.0 * hr, "Jonas got the job! We are celebrating at the harbour on Friday.", vec![f("Jonas", Person), f("harbour", Place), f("job", Thing)], false),
+            ("s-l8", 3.0 * day + 12.5 * hr, "Sketching at lunch again. I feel lighter when I draw, and then I want to run.", vec![f("sketching", Activity), f("run", Activity)], false),
+            ("s-l9", 3.0 * day + 13.0 * hr, "I should visit mum this weekend and bring Jonas.", vec![f("mum", Person), f("Jonas", Person)], false),
+        ];
+        let mut n = 0;
+        for (id, at, text, given, rec) in life {
+            let created = (start + at).min(now - 60_000.0 * (10 - n) as f64);
+            n += 1;
+            self.moments.push(Moment {
+                id: id.into(),
+                space: LIFE.into(),
+                created,
+                text: text.into(),
+                versions: Vec::new(),
+                x: 0.0,
+                y: 0.0,
+                placed: false,
+                pinned: false,
+                seen: id != "s-l9",
+                recording: rec,
+                given,
+                links: Vec::new(),
+                causes: Vec::new(),
+                from: None,
+                sample: true,
+            });
+            self.settle(id);
+            let mut k = 0;
+            self.pull_scenes(id, || {
+                k += 1;
+                format!("s-pulled-{id}-{k}")
+            }, created);
+        }
+    }
+}
+
+pub fn centroid(pts: &[Pt]) -> Pt {
+    if pts.is_empty() {
+        return Pt::ZERO;
+    }
+    let s = pts.iter().fold(Pt::ZERO, |a, p| a + *p);
+    s * (1.0 / pts.len() as f64)
+}
+
+/* ---------- undo ---------- */
+
+/// Undo and redo over whole books (Dec 15 rule: everything is undoable, 200+ steps, kept across reloads).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Hist {
+    pub past: Vec<(Book, String, f64)>,
+    pub future: Vec<(Book, String, f64)>,
+}
+
+pub const HIST_MAX: usize = 240;
+
+impl Hist {
+    pub fn record(&mut self, before: Book, what: &str, at: f64) {
+        self.past.push((before, what.into(), at));
+        if self.past.len() > HIST_MAX {
+            self.past.remove(0);
+        }
+        self.future.clear();
+    }
+    /// Returns what was undone.
+    pub fn undo(&mut self, book: &mut Book) -> Option<String> {
+        let (b, what, at) = self.past.pop()?;
+        let now = std::mem::replace(book, b);
+        self.future.push((now, what.clone(), at));
+        Some(what)
+    }
+    pub fn redo(&mut self, book: &mut Book) -> Option<String> {
+        let (b, what, at) = self.future.pop()?;
+        let now = std::mem::replace(book, b);
+        self.past.push((now, what.clone(), at));
+        Some(what)
+    }
+    /// Steps, oldest first: (what, when).
+    pub fn steps(&self) -> Vec<(&str, f64)> {
+        self.past.iter().map(|(_, w, t)| (w.as_str(), *t)).collect()
+    }
+    /// Go back to just before step `i` (0 = the oldest kept).
+    pub fn back_to(&mut self, i: usize, book: &mut Book) {
+        while self.past.len() > i {
+            if self.undo(book).is_none() {
+                break;
+            }
+        }
+    }
+}
+
+/// Number of links per kind, for the "How does this fit?" view: shared aspects (key -> count), causes, yours, scenes.
+pub fn fit_summary(links: &[Link]) -> (BTreeMap<String, usize>, usize, usize, usize, usize) {
+    let mut asp: BTreeMap<String, usize> = BTreeMap::new();
+    let (mut from, mut to, mut yours, mut scene) = (0, 0, 0, 0);
+    for l in links {
+        match &l.kind {
+            LinkKind::Aspect(k) => *asp.entry(k.clone()).or_default() += 1,
+            LinkKind::CauseFrom => from += 1,
+            LinkKind::CauseTo => to += 1,
+            LinkKind::Yours => yours += 1,
+            LinkKind::Scene => scene += 1,
+        }
+    }
+    (asp, from, to, yours, scene)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn book() -> Book {
+        let mut b = Book::new();
+        b.add_samples(1_800_000_000_000.0);
+        b
+    }
+
+    #[test]
+    fn keys_match_plurals_and_the() {
+        assert_eq!(akey("the Order"), "order");
+        assert_eq!(akey("brothers"), "brother");
+        assert_eq!(akey("Jonas"), "jonas");
+        assert!(says("The elder brother learns", "brother"));
+        assert!(says("the Order's vault", "order"));
+        assert!(!says("ordered food", "order"));
+    }
+
+    #[test]
+    fn a_ramble_splits_into_ideas() {
+        let s = segments("Woke up late. Ran to the bus and then I met Anna at the station but she was in a hurry. Ok.");
+        assert_eq!(s.len(), 3, "{s:?}");
+        assert!(s[2].ends_with("Ok."), "tiny bits join the idea before them: {s:?}");
+    }
+
+    #[test]
+    fn aspects_come_from_words_only() {
+        let mut b = Book::new();
+        b.moments.push(Moment {
+            id: "a".into(),
+            space: LIFE.into(),
+            created: 1.0,
+            text: "Lunch at the harbour.".into(),
+            versions: vec![],
+            x: 0.0,
+            y: 0.0,
+            placed: false,
+            pinned: false,
+            seen: false,
+            recording: false,
+            given: vec![Found { name: "Jonas".into(), kind: AKind::Person }],
+            links: vec![],
+            causes: vec![],
+            from: None,
+            sample: false,
+        });
+        let keys: Vec<String> = b.aspects_of(b.get("a").unwrap()).into_iter().map(|a| a.key).collect();
+        assert!(keys.contains(&"harbour".to_string()));
+        assert!(!keys.contains(&"jonas".to_string()), "a name the words don't say is never assumed");
+    }
+
+    #[test]
+    fn twice_makes_an_aspect_node_and_moments_settle_near_it() {
+        let b = book();
+        let jonas = b.anchor(LIFE, "jonas").expect("Jonas comes up more than once");
+        for id in b.about(LIFE, "jonas") {
+            let m = b.get(&id).unwrap();
+            assert!(m.placed);
+        }
+        // A moment about Jonas only sits close to him.
+        let m = b.get("s-l7").unwrap();
+        let near: Vec<Pt> = b.aspects_of(m).iter().filter_map(|a| b.anchor(LIFE, &a.key)).map(|a| a.pos()).collect();
+        assert!((m.pos() - centroid(&near)).len() < 200.0);
+        let _ = jonas;
+        // Nothing sits on top of anything else.
+        let pts: Vec<Pt> = b.in_space(LIFE).map(|m| m.pos()).collect();
+        for (i, p) in pts.iter().enumerate() {
+            for q in &pts[i + 1..] {
+                assert!((*p - *q).len() >= 25.0, "{p:?} {q:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn settling_is_once_and_still() {
+        let mut b = book();
+        let before: Vec<(String, Pt)> = b.moments.iter().map(|m| (m.id.clone(), m.pos())).collect();
+        b.moments.push(Moment { id: "new".into(), space: LIFE.into(), created: 1_900_000_000_000.0, text: "Jonas and mum at the harbour.".into(), ..b.get("s-l1").unwrap().clone() });
+        b.get_mut("new").unwrap().given.clear();
+        b.get_mut("new").unwrap().placed = false;
+        b.get_mut("new").unwrap().sample = false;
+        b.settle("new");
+        for (id, p) in before {
+            assert_eq!(b.get(&id).unwrap().pos(), p, "{id} moved");
+        }
+    }
+
+    #[test]
+    fn a_life_scene_is_pulled_into_its_world() {
+        let b = book();
+        let pulled: Vec<&Moment> = b.moments.iter().filter(|m| m.from.as_deref() == Some("s-l6")).collect();
+        assert_eq!(pulled.len(), 1);
+        assert_eq!(pulled[0].space, "s-sela");
+        assert!(pulled[0].text.contains("brothers"));
+        assert!(b.get("s-l6").is_some(), "the scene stays inside the day node too");
+        assert!(b.links("s-l6").iter().any(|l| l.kind == LinkKind::Scene));
+    }
+
+    #[test]
+    fn cause_links_only_from_your_words_in_life() {
+        let mut b = book();
+        // Life has causes off by default.
+        assert!(!b.links("s-l4").iter().any(|l| matches!(l.kind, LinkKind::CauseFrom | LinkKind::CauseTo)));
+        b.space_mut(LIFE).unwrap().cause = true;
+        let l = b.links("s-l4");
+        // "because I have not visited her": names mum, the newest earlier moment about mum... there is none, so nothing.
+        assert!(l.iter().all(|l| l.yours || !matches!(l.kind, LinkKind::CauseFrom | LinkKind::CauseTo)));
+        // In Sela, Observer's suggestion and the scene's own "because of the fire" both point back to the fire scene.
+        let s3 = b.links("s-s3");
+        assert!(s3.iter().any(|l| l.kind == LinkKind::CauseFrom && l.other == "s-s2"));
+        assert!(b.links("s-s2").iter().any(|l| l.kind == LinkKind::CauseTo && l.other == "s-s3"));
+    }
+
+    #[test]
+    fn world_moments_keep_versions_life_moments_never_change() {
+        let mut b = book();
+        assert!(!b.revise("s-l1", "Different", 2.0));
+        let n = b.moments.len();
+        assert!(b.revise("s-s5", "The younger brother keeps sand from the beach in a jar.", 2.0));
+        let m = b.get("s-s5").unwrap();
+        assert_eq!(m.versions.len(), 1);
+        assert_eq!(b.moments.len(), n, "one node, not a duplicate");
+        assert_eq!(b.get("s-s7").unwrap().all_versions().len(), 3);
+    }
+
+    #[test]
+    fn find_searches_spaces_you_tag() {
+        let b = book();
+        let life_only = b.find("brothers", &[LIFE.into()]);
+        assert_eq!(life_only, vec!["s-l6".to_string()]);
+        let both = b.find("brothers", &[LIFE.into(), "s-sela".into()]);
+        assert!(both.len() > 4);
+        assert_eq!(b.find("", &["s-sela".into()]).len(), b.in_space("s-sela").count());
+    }
+
+    #[test]
+    fn trash_and_undo() {
+        let mut b = book();
+        let mut h = Hist::default();
+        h.record(b.clone(), "Trash", 1.0);
+        assert!(b.trash("s-l7"));
+        assert!(b.get("s-l7").is_none());
+        assert_eq!(h.undo(&mut b).as_deref(), Some("Trash"));
+        assert!(b.get("s-l7").is_some());
+        h.redo(&mut b);
+        assert!(b.get("s-l7").is_none());
+    }
+
+    #[test]
+    fn samples_come_and_go() {
+        let mut b = book();
+        assert!(b.has_samples());
+        b.remove_samples();
+        assert!(b.moments.is_empty());
+        assert!(b.anchors.is_empty());
+        assert_eq!(b.spaces.len(), 1);
+    }
+
+    #[test]
+    fn links_you_draw() {
+        let mut b = book();
+        assert!(b.link("s-l3", "s-l5"));
+        assert!(!b.link("s-l5", "s-l3"), "once is enough");
+        assert!(b.links("s-l5").iter().any(|l| l.kind == LinkKind::Yours && l.other == "s-l3"));
+    }
+
+    #[test]
+    fn spaces_start_empty_and_are_capped() {
+        let mut b = Book::new();
+        for i in 0..6 {
+            b.add_space(format!("w{i}"), "World", "moon");
+        }
+        assert_eq!(b.spaces.len(), MAX_SPACES);
+        assert_eq!(b.in_space("w0").count(), 0);
+    }
+}
