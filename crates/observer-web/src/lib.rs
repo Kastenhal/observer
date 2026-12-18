@@ -366,6 +366,7 @@ impl App {
     fn boot(&mut self) {
         self.apply_look();
         self.apply_view();
+        show_first_hint();
         store::open(|res| {
             with_app(move |app| match res {
                 Ok(db) => {
@@ -918,6 +919,7 @@ impl App {
 
     fn open_canvas_wheel(&mut self, p: Pt, pointer_type: &str, pointer_id: Option<i32>, resting: bool, keyboard: bool) {
         self.finish_writing();
+        hide_first_hint();
         let world = self.view.to_world(p);
         let spaces: Vec<(String, String)> = self.book.spaces.iter().map(|s| (s.name.clone(), s.icon.clone())).collect();
         let slots = main_slots(&spaces, self.book.here().cause, self.book.has_samples());
@@ -1657,6 +1659,11 @@ impl App {
             return;
         }
         if typing {
+            if k == "Enter" && (e.ctrl_key() || e.meta_key()) && closest(e, "#writer").is_some() {
+                e.prevent_default();
+                self.finish_writing();
+                return;
+            }
             if k == "Enter" && closest(e, "#namer input").is_some() {
                 e.prevent_default();
                 self.finish_namer();
@@ -1712,7 +1719,7 @@ impl App {
         panel.set_id("writer");
         let _ = panel.set_attribute("data-nohold", "");
         panel.set_inner_html(&format!(
-            r#"<textarea rows="3" aria-label="New node" placeholder="Write or talk"></textarea><div class="w-bar"><button type="button" class="w-mic" aria-label="Talk">{}</button><button type="button" class="w-done" aria-label="Done">{}</button></div>"#,
+            r#"<textarea rows="3" aria-label="New node" placeholder="Write or talk"></textarea><div class="w-bar"><span class="w-ideas" role="status" aria-live="polite"></span><button type="button" class="w-mic" aria-label="Talk">{}</button><button type="button" class="w-done" aria-label="Done">{}</button></div>"#,
             ico("mic", 20.0),
             ico("check", 20.0)
         ));
@@ -1726,6 +1733,26 @@ impl App {
         // The keyboard takes a moment to come up: place the node again once it has.
         after(350.0, || with_app(|a| a.place_new_dot()));
         after(800.0, || with_app(|a| a.place_new_dot()));
+    }
+
+    /// While you write: the box grows with your words, and a quiet row of dots
+    /// shows how many ideas Observer has caught so far (one dot per idea).
+    fn writer_changed(&mut self) {
+        let Some(w) = &self.writing else { return };
+        let ta = w.ta.clone();
+        set_style(&ta, "height", "auto");
+        set_style(&ta, "height", &format!("{}px", ta.scroll_height()));
+        let text = ta.value();
+        let n = if text.trim().is_empty() { 0 } else { space::segments(&text).len() };
+        if let Some(el) = w.panel.query_selector(".w-ideas").ok().flatten() {
+            let dots: String = (0..n.min(9)).map(|_| "<i></i>").collect();
+            let more = if n > 9 { format!("<b>{n}</b>") } else { String::new() };
+            el.set_inner_html(&format!("{dots}{more}"));
+            let label = match n { 0 => String::new(), 1 => "1 idea caught".into(), n => format!("{n} ideas caught") };
+            let _ = el.set_attribute("aria-label", &label);
+            toggle(&el, "on", n > 0);
+        }
+        self.place_new_dot();
     }
 
     /// The new node sits between the writing box and the keyboard (Markus, Dec 18).
@@ -2564,6 +2591,9 @@ fn wire() {
         if closest(&e, "#find input").is_some() {
             with_app(|a| a.find_changed());
         }
+        if closest(&e, "#writer textarea").is_some() {
+            with_app(|a| a.writer_changed());
+        }
     });
 
     on(&layer, "pointerdown", false, None, |e| with_app(move |a| a.wheel_layer_down(&pe(e))));
@@ -2629,4 +2659,29 @@ fn wire() {
         })
     });
     on(&win, "pagehide", false, None, |_| with_app(|a| a.persist_now()));
+}
+
+/* ---------- first launch: a breathing ring where the wheel opens ---------- */
+
+const HELD_KEY: &str = "observer-held";
+
+fn show_first_hint() {
+    let held = window().local_storage().ok().flatten().and_then(|st| st.get_item(HELD_KEY).ok().flatten()).is_some();
+    if held || doc().get_element_by_id("first").is_some() {
+        return;
+    }
+    let el = create("div");
+    el.set_id("first");
+    let _ = el.set_attribute("aria-hidden", "true");
+    el.set_inner_html("<i></i>");
+    doc().body().unwrap().append_child(&el).unwrap();
+}
+
+fn hide_first_hint() {
+    if let Some(el) = doc().get_element_by_id("first") {
+        el.remove();
+        if let Some(st) = window().local_storage().ok().flatten() {
+            let _ = st.set_item(HELD_KEY, "1");
+        }
+    }
 }

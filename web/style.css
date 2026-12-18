@@ -367,3 +367,27 @@ body.wheel-open #world { opacity: var(--w-dim, .7); }
 :root { --obs-ink: light-dark(#8a6210, #e0b55a); }
 #toast svg { flex: none; }
 @media (prefers-contrast: more) { .seg, .chip { border-width: 2px; } .row small, .when { color: var(--ink); } }
+
+/* ---------- polish (Dec 18) ---------- */
+/* First launch: one breathing ring where the wheel opens. Gone after the first hold. */
+#first { position: fixed; left: 50%; top: 44%; width: 72px; height: 72px; margin: -36px 0 0 -36px; pointer-events: none; z-index: 2; }
+@media (orientation: landscape) { #first { top: 48%; } }
+#first i { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--ink); opacity: .14; animation: breathe 3.2s ease-in-out infinite; }
+@keyframes breathe { 0%, 100% { scale: .62; opacity: .06; } 50% { scale: 1; opacity: .2; } }
+/* While you write: one quiet gold dot per idea caught. */
+.w-ideas { margin-right: auto; display: flex; align-items: center; gap: 5px; padding-left: 8px; min-height: 44px; opacity: 0; transition: opacity .3s; }
+.w-ideas.on { opacity: 1; }
+.w-ideas i { width: 6px; height: 6px; border-radius: 50%; background: var(--obs, #a87a14); opacity: .8; animation: dot-in .28s var(--settle) both; }
+.w-ideas b { font: 600 12px var(--sans); color: var(--obs-ink, #8a6210); margin-left: 2px; }
+@keyframes dot-in { from { scale: 0; } }
+/* Presses answer the finger. */
+.w-bar button, .ib, .chip, .pill, .n-done, .row, .lrow { transition: scale .16s var(--settle); }
+.w-bar button:active, .ib:active, .chip:active, .pill:active, .n-done:active { scale: .92; }
+.row:active, .lrow:active { scale: .985; }
+button:focus-visible, .chip:focus-visible, .row:focus-visible, .lrow:focus-visible { outline: 2px solid var(--obs-ink, #8a6210); outline-offset: 2px; }
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) {
+  #first i { animation: none; scale: .85; opacity: .14; }
+  .w-ideas i { animation: none; }
+  .w-bar button, .ib, .chip, .pill, .n-done, .row, .lrow { transition: none; }
+}

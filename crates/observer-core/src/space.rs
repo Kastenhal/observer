@@ -228,44 +228,164 @@ pub fn says(text: &str, key: &str) -> bool {
     have.windows(need.len()).any(|w| w.iter().zip(&need).all(|(a, b)| a == b))
 }
 
-/// One ramble, split into ideas: sentences, and long sentences at "and then" / "but" / "also".
-/// Tiny bits join the idea before them.
-pub fn segments(text: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut cur = String::new();
-    let flush = |cur: &mut String, out: &mut Vec<String>| {
-        let t = cur.trim().trim_start_matches([',', ';', '-']).trim().to_string();
-        cur.clear();
-        if t.is_empty() {
-            return;
-        }
-        if t.split_whitespace().count() < 3 {
-            if let Some(last) = out.last_mut() {
-                last.push(' ');
-                last.push_str(&t);
-                return;
-            }
-        }
-        out.push(t);
-    };
-    let chars: Vec<char> = text.chars().collect();
+/* ---------- splitting a ramble into ideas ----------
+How people talk when they jot (research, Dec 18): a new idea is flagged by a cue
+phrase ("anyway", "oh and", "another thing", "by the way"), a time shift
+("tomorrow", "this morning"), or a turn to intent ("I need to", "remind me").
+A sentence that starts by pointing back ("it", "that", "she", "because") carries
+the same idea on. Voice transcripts often have no full stops, so cues matter more
+than punctuation. Fillers ("um", "uh", "you know") are left out of the idea, never
+out of the original. Later a model can add tone and pauses. */
+
+/// Cues that open a new idea wherever they appear.
+const CUE_ANY: &[&str] = &[
+    "anyway", "anyways", "oh and", "oh also", "oh yeah and", "another thing", "the other thing",
+    "speaking of", "on another note", "on a different note", "by the way", "other than that",
+    "besides that", "and then", "after that", "side note", "random thought", "remind me",
+    "don't forget", "dont forget", "note to self", "unrelated but", "also random",
+];
+/// Cues that open a new idea only after a pause (a comma, or "and / but / so").
+const CUE_SOFT: &[&str] = &[
+    "also", "then i", "then we", "later", "afterwards", "meanwhile", "plus", "on top of that",
+    "okay so", "ok so", "alright so", "so yeah", "and yeah", "i need to", "i have to", "i gotta",
+    "i should", "i want to", "i wanna", "need to", "have to", "i'm thinking", "i was thinking",
+    "i wonder", "i feel", "i'm feeling", "i felt", "honestly", "tomorrow", "tonight",
+    "this morning", "this afternoon", "this evening", "yesterday", "last night", "next week",
+    "earlier today", "later today", "at work", "at home",
+];
+/// Words a pause sounds like in a transcript.
+const PAUSE_WORDS: &[&str] = &["and", "but", "so", "then", "um", "uh", "like", "okay", "ok", "yeah", "anyway"];
+/// A sentence that starts like this carries the idea before it on.
+const CARRY_ON: &[&str] = &[
+    "it", "it's", "its", "that", "that's", "this", "which", "because", "cause", "'cause", "he", "he's",
+    "she", "she's", "they", "they're", "there", "though", "plus it", "so it", "but it", "but he",
+    "but she", "but they", "and it", "and he", "and she", "and they", "and that", "which", "still",
+    "even", "especially", "probably", "maybe because",
+];
+const FILLERS: &[&str] = &["um", "umm", "uh", "uhh", "uhm", "erm", "er", "hmm", "mm"];
+const LEAD_TRIM: &[&str] = &[
+    "oh yeah and", "oh and", "oh also", "okay so", "ok so", "alright so", "so yeah",
+    "and yeah", "anyway", "anyways", "and also", "and", "but anyway", "so", "oh", "yeah", "okay", "ok",
+    "also", "by the way", "on another note", "on a different note", "other than that", "side note",
+    "random thought", "unrelated but", "like",
+];
+const TAIL_TRIM: &[&str] = &[
+    "and yeah", "so yeah", "or whatever", "and stuff", "and everything", "you know", "and", "but", "so",
+    "or", "like", "yeah", "anyway",
+];
+
+fn plain(w: &str) -> String {
+    w.replace('\u{2019}', "'").trim_matches(|c: char| !(c.is_alphanumeric() || c == '\'')).to_lowercase()
+}
+
+fn starts_with_phrase(toks: &[String], phrase: &str) -> bool {
+    let p: Vec<&str> = phrase.split(' ').collect();
+    toks.len() >= p.len() && toks.iter().zip(&p).all(|(a, b)| a == b)
+}
+
+/// Tidy one idea: no fillers, no dangling joiners, first letter up.
+fn tidy(words: &[&str]) -> String {
+    let mut w: Vec<&str> = words.iter().copied().filter(|t| !FILLERS.contains(&plain(t).as_str())).collect();
+    // "you know," and "I mean," as fillers in the middle.
     let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        cur.push(c);
-        let end = matches!(c, '.' | '!' | '?' | ';' | '\n') && chars.get(i + 1).is_none_or(|n| n.is_whitespace());
-        if end {
-            flush(&mut cur, &mut out);
-        } else if c == ' ' && cur.split_whitespace().count() >= 7 {
-            // Long run-on (how people talk): break before a joining word.
-            let rest: String = chars[i + 1..].iter().take(12).collect::<String>().to_lowercase();
-            if ["and then ", "but ", "also ", "anyway ", "after that "].iter().any(|j| rest.starts_with(j)) {
-                flush(&mut cur, &mut out);
+    while i + 1 < w.len() {
+        let pair = format!("{} {}", plain(w[i]), plain(w[i + 1]));
+        if (pair == "you know" || pair == "i mean") && w[i + 1].ends_with(',') {
+            w.drain(i..i + 2);
+        } else {
+            i += 1;
+        }
+    }
+    loop {
+        let low: Vec<String> = w.iter().map(|t| plain(t)).collect();
+        let Some(p) = LEAD_TRIM.iter().find(|p| starts_with_phrase(&low, p)) else { break };
+        let n = p.split(' ').count();
+        if n >= w.len() {
+            break;
+        }
+        w.drain(..n);
+    }
+    loop {
+        let low: Vec<String> = w.iter().rev().map(|t| plain(t)).collect();
+        let Some(p) = TAIL_TRIM.iter().find(|p| {
+            let rev: Vec<&str> = p.split(' ').rev().collect();
+            low.len() > rev.len() && low.iter().zip(&rev).all(|(a, b)| a == b)
+        }) else {
+            break;
+        };
+        let n = p.split(' ').count();
+        w.truncate(w.len() - n);
+    }
+    let mut s = w.join(" ");
+    s = s.trim_matches(|c: char| c == ',' || c == ';' || c == '-' || c.is_whitespace()).to_string();
+    let mut cs = s.chars();
+    match cs.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + cs.as_str(),
+        None => s,
+    }
+}
+
+/// One ramble, split into ideas. Each idea is tidied; the original text is never changed.
+pub fn segments(text: &str) -> Vec<String> {
+    // (words, opened by a cue or a new line)
+    let mut pieces: Vec<(Vec<&str>, bool)> = Vec::new();
+    for line in text.split('\n') {
+        let toks: Vec<&str> = line.split_whitespace().collect();
+        let low: Vec<String> = toks.iter().map(|t| plain(t)).collect();
+        let mut cur: Vec<&str> = Vec::new();
+        let mut hard = true;
+        let mut i = 0;
+        while i < toks.len() {
+            let real = cur.iter().filter(|t| !FILLERS.contains(&plain(t).as_str())).count();
+            if real >= 3 {
+                let prev = cur.last().copied().unwrap_or("");
+                let paused = prev.ends_with(',') || PAUSE_WORDS.contains(&plain(prev).as_str());
+                let rest = &low[i..];
+                let cue = CUE_ANY.iter().any(|p| starts_with_phrase(rest, p))
+                    || (paused && CUE_SOFT.iter().any(|p| starts_with_phrase(rest, p)));
+                if cue {
+                    pieces.push((std::mem::take(&mut cur), hard));
+                    hard = true;
+                }
+            }
+            cur.push(toks[i]);
+            let t = toks[i];
+            if t.ends_with(['.', '!', '?', ';']) || t.ends_with(".\"") || t.ends_with("?\"") {
+                pieces.push((std::mem::take(&mut cur), hard));
+                hard = false;
+            }
+            i += 1;
+        }
+        if !cur.is_empty() {
+            pieces.push((cur, hard));
+        }
+    }
+    // Join what carries on: tiny bits, and sentences that point back.
+    let mut out: Vec<String> = Vec::new();
+    for (words, hard) in pieces {
+        let idea = tidy(&words);
+        if idea.is_empty() {
+            continue;
+        }
+        let n = idea.split_whitespace().count();
+        let low: Vec<String> = words.iter().map(|t| plain(t)).filter(|t| !FILLERS.contains(&t.as_str())).collect();
+        let carries = !hard && CARRY_ON.iter().any(|p| starts_with_phrase(&low, p));
+        if let Some(prev) = out.last_mut() {
+            if n < 3 || carries {
+                let joint = if prev.ends_with(['.', '!', '?']) { " " } else { ", " };
+                let body = if joint == ", " {
+                    let mut cs = idea.chars();
+                    cs.next().map(|f| f.to_lowercase().collect::<String>() + cs.as_str()).unwrap_or_default()
+                } else {
+                    idea.clone()
+                };
+                prev.push_str(joint);
+                prev.push_str(&body);
+                continue;
             }
         }
-        i += 1;
+        out.push(idea);
     }
-    flush(&mut cur, &mut out);
     out
 }
 
@@ -870,6 +990,32 @@ mod tests {
         assert!(says("The elder brother learns", "brother"));
         assert!(says("the Order's vault", "order"));
         assert!(!says("ordered food", "order"));
+    }
+
+    #[test]
+    fn rambles_split_like_people_talk() {
+        let cases: &[(&str, usize)] = &[
+            // voice transcript, no full stops
+            ("um so I went to the harbour with Jonas this morning and it was really calm anyway I need to call mum about Sunday oh and the bike tyre is flat again", 3),
+            // typed jots, one per line
+            ("call dentist\nbuy oat milk\nJonas birthday on the 4th", 3),
+            // sentences that point back stay one idea
+            ("Had coffee with Anna. It was the first time in weeks. She looked tired.", 1),
+            // feelings and to-dos after a pause
+            ("work was long, I feel kind of drained honestly, tomorrow I want to go for a run", 3),
+            // a cue in the middle of a sentence
+            ("Finished the sketch of the tower by the way the Sela scene with the brothers needs a darker ending", 2),
+            // fillers only
+            ("uh yeah", 1),
+        ];
+        for (text, n) in cases {
+            let s = segments(text);
+            assert_eq!(s.len(), *n, "{text}\n -> {s:#?}");
+            assert!(s.iter().all(|i| !i.to_lowercase().starts_with("um ") && !i.ends_with(" and")), "{s:?}");
+        }
+        let s = segments("um so I went to the harbour with Jonas this morning and it was really calm anyway I need to call mum");
+        assert_eq!(s[0], "I went to the harbour with Jonas this morning and it was really calm");
+        assert_eq!(s[1], "I need to call mum");
     }
 
     #[test]
