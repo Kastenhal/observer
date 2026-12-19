@@ -1,10 +1,7 @@
-/* Observer: a calm, plain notebook. Your words in a handwriting face; Observer's in a quiet sans with a dotted warm edge. */
+/* Observer: a calm, plain canvas. Your words lead; Observer's parts are the quieter gold voice. */
 :root {
   color-scheme: light dark;
   --bg: light-dark(#fefefd, #18181a);
-  --depth-0: light-dark(#ffffff, #1d1d20);
-  --depth-1: light-dark(#efeee9, #111113);
-  --dots: light-dark(#e9e9e6, #26262a);
   --card: light-dark(#fffefb, #222226);
   --ink: light-dark(#23211d, #ecebe7);
   --mut: light-dark(#6b675f, #a19f99);
@@ -12,10 +9,7 @@
   --acc: light-dark(#2350e6, #8ea6ff);
   --obs: light-dark(#a87a14, #e0b55a);
   --obs-bg: light-dark(#fbf5e6, #2a2519);
-  --mine: light-dark(#2d7a6c, #6cc7b4);
-  --voice: light-dark(#2f6fd6, #79a6f0);
   --rec: light-dark(#c42b2b, #ff7a7a);
-  --hand: "Ink Free", "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --k-person: light-dark(#2f64d6, #86a8ff);
   --k-place: light-dark(#1f8a5b, #6fd4a2);
@@ -46,21 +40,17 @@ button { font: inherit; color: inherit; }
 #toast:not(:has(button)) { padding-right: 16px; }
 #toast button { border: 0; background: var(--bg); color: var(--ink); border-radius: 16px; padding: 4px 12px; font-weight: 600; cursor: pointer; }
 
-
 /* The wheel: six slices of a hexagon around the point you pressed */
 #wheel { position: fixed; inset: 0; z-index: 10; touch-action: none; user-select: none; -webkit-user-select: none; }
 #wheel[hidden] { display: none; }
 #wheel .trail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #wheel .trail polyline, #wheel .trail line { fill: none; stroke: var(--mut); stroke-width: 1.5; stroke-dasharray: 3 5; }
 #wheel .trail circle { fill: var(--mut); }
-#wheel .trail .teth { stroke: var(--acc); stroke-dasharray: none; fill: none; stroke-width: 2; }
 #wheel .crumb { position: absolute; left: 0; right: 0; top: 18px; text-align: center; font-weight: 600; color: var(--mut); pointer-events: none; }
-#wheel .whint { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; font-size: 13px; color: var(--mut); pointer-events: none; }
 .lvl { position: absolute; pointer-events: none; transform-origin: 50% 50%; transition: transform .16s ease-out, opacity .16s; }
 .lvl.enter { animation: lvl-in var(--w-anim, 140ms) ease-out backwards; }
 @keyframes lvl-in { from { transform: scale(var(--w-from, .7)); opacity: 0; } }
 .lvl.past { transform: scale(.22); opacity: .3; }
-#wheel[data-past=full] .lvl.past { transform: none; opacity: .45; }
 /* Hidden earlier wheels fade out quickly, growing slightly, so each flick visibly lands. */
 #wheel[data-past=hide] .lvl.past { opacity: 0; transform: scale(1.06); transition: opacity .12s ease-out, transform .12s ease-out; }
 #wheel[data-past=hide] .lvl.past .gl { display: none; }
@@ -69,10 +59,8 @@ button { font: inherit; color: inherit; }
 .lvl .w.grp { fill: color-mix(in srgb, var(--card) 88%, var(--ink)); }
 .lvl .w.back { fill: transparent; stroke: var(--line); stroke-width: 1.5; }
 .lvl .w.off { fill: color-mix(in srgb, var(--card) 60%, transparent); }
-.lvl .w.lit { fill: var(--w-acc, var(--acc)); fill-opacity: 1; }
+.lvl .w.lit { fill: var(--acc); fill-opacity: 1; }
 .lvl .w.back.lit { fill: color-mix(in srgb, var(--acc) 25%, transparent); stroke: var(--acc); }
-.lvl .w.pulse { animation: pulse-w .22s ease-out; }
-@keyframes pulse-w { 50% { fill: color-mix(in srgb, var(--acc) 55%, var(--card)); } }
 .lvl svg { filter: drop-shadow(0 2px 6px rgb(0 0 0 / var(--w-shadow, .18))); }
 /* Icon buttons: a fixed 44 px box centered on its point with margins (not a percent transform, which
    iPhone Safari resolved differently and pushed icons off center), the icon centered inside it. */
@@ -87,28 +75,21 @@ button { font: inherit; color: inherit; }
 .lvl .ic.back { color: var(--mut); }
 .lvl .ic.lit { color: #fff; }
 .lvl .ic .more { position: absolute; right: -9px; top: 50%; width: 5px; height: 5px; margin-top: -3px; border-right: 1.5px solid currentColor; border-top: 1.5px solid currentColor; transform: rotate(45deg); opacity: .6; }
-.lvl .nm { position: absolute; transform: translate(-50%, -50%); text-align: center; font: 600 var(--w-name, 11px)/1.1 var(--sans); color: var(--mut); display: none; overflow-wrap: break-word; }
-.lvl .nm.lit { color: #fff; }
-.lvl .nm.off { opacity: .5; }
-#wheel.names .lvl:not(.past) .nm { display: block; }
 .lvl .tag { position: absolute; left: 50%; transform: translate(-50%, -50%); background: var(--ink); color: var(--bg); font: 600 15px var(--sans); padding: 6px 14px; border-radius: 18px; white-space: nowrap; }
 .lvl .tag.dim { background: var(--card); color: var(--mut); border: 1px solid var(--line); }
-.lvl.past .tag, .lvl.past .nm { display: none; }
+.lvl.past .tag { display: none; }
 #wheel.picked .lvl .w:not(.lit), #wheel.picked .lvl .ic:not(.lit) { opacity: .2; transition: opacity .12s; }
-#wheel.touch .lvl .nm { font-size: calc(var(--w-name, 11px) + 1px); }
-#wheel.no-names .lvl .nm, #wheel.no-tag .lvl .tag, #wheel.no-crumb .crumb, #wheel.no-hint .whint { display: none !important; }
-#tune .cmp { margin-right: auto; align-self: center; font-size: 13px; color: var(--acc); }
 @media (prefers-reduced-motion: reduce) { .lvl, .lvl .w { transition: none; } }
 
 /* ---------- Glass (after Apple's Liquid Glass) ----------
    Rules: glass is only for the controls layer that floats over your notes (the wheel, its label,
-   search, messages, the settings menu). Notes are content and are never glass. The glass blurs
+   search, messages). Notes are content and are never glass. The glass blurs
    and boosts what is behind it, carries a light tint so text stays readable, and has a thin bright
    rim. If the browser cannot blur, or you asked for less transparency, it falls back to solid. */
 .lvl .gl { position: absolute; inset: 0; pointer-events: none; }
 /* The thumb dot: a small glass bead that moves the way your thumb moves. */
 .lvl .thumb { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; border-radius: 50%; pointer-events: none; transform: translate(-50%, -50%);
-  background: color-mix(in srgb, var(--card) 55%, transparent); border: 1.5px solid var(--w-acc, var(--acc));
+  background: color-mix(in srgb, var(--card) 55%, transparent); border: 1.5px solid var(--acc);
   box-shadow: 0 2px 8px rgb(0 0 0 / .25), inset 0 1px 0 rgb(255 255 255 / .5); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .lvl .thumb[hidden], .lvl.past .thumb { display: none; }
 .lvl .hub { fill: none; }
@@ -122,10 +103,6 @@ button { font: inherit; color: inherit; }
   -webkit-backdrop-filter: blur(var(--g-blur, 14px)) saturate(var(--g-sat, 1.8));
   backdrop-filter: blur(var(--g-blur, 14px)) saturate(var(--g-sat, 1.8));
 }
-:root[data-material=glass][data-glass=clear] .lvl .gl {
-  -webkit-backdrop-filter: blur(calc(var(--g-blur, 14px) / 4)) saturate(var(--g-sat, 1.8)) brightness(.8);
-  backdrop-filter: blur(calc(var(--g-blur, 14px) / 4)) saturate(var(--g-sat, 1.8)) brightness(.8);
-}
 :root[data-material=glass] .lvl .w {
   fill: color-mix(in srgb, var(--card) var(--g-tint, 45%), transparent); fill-opacity: 1;
   stroke: var(--g-edge); stroke-width: 1;
@@ -133,13 +110,12 @@ button { font: inherit; color: inherit; }
 :root[data-material=glass] .lvl .w.grp { fill: color-mix(in srgb, color-mix(in srgb, var(--card) 85%, var(--ink)) var(--g-tint, 45%), transparent); }
 :root[data-material=glass] .lvl .w.off { fill: color-mix(in srgb, var(--card) calc(var(--g-tint, 45%) / 2), transparent); }
 :root[data-material=glass] .lvl .w.back { fill: transparent; stroke: rgb(255 255 255 / calc(var(--g-rim, .55) * .6)); }
-:root[data-material=glass] .lvl .w.lit { fill: color-mix(in srgb, var(--w-acc, var(--acc)) 82%, transparent); stroke: rgb(255 255 255 / var(--g-rim, .55)); }
-:root[data-material=glass] .lvl .w.back.lit { fill: color-mix(in srgb, var(--w-acc, var(--acc)) 30%, transparent); }
+:root[data-material=glass] .lvl .w.lit { fill: color-mix(in srgb, var(--acc) 82%, transparent); stroke: rgb(255 255 255 / var(--g-rim, .55)); }
+:root[data-material=glass] .lvl .w.back.lit { fill: color-mix(in srgb, var(--acc) 30%, transparent); }
 :root[data-material=glass] .lvl svg { filter: drop-shadow(0 8px 22px rgb(0 0 0 / calc(var(--w-shadow, .18) + .06))) drop-shadow(0 1px 2px rgb(0 0 0 / calc(var(--w-shadow, .18) / 2))); }
 :root[data-material=glass] .lvl .tag,
 :root[data-material=glass][data-glass-controls=on] #search,
-:root[data-material=glass][data-glass-controls=on] #toast,
-:root[data-material=glass][data-glass-controls=on] #tune {
+:root[data-material=glass][data-glass-controls=on] #toast {
   background: color-mix(in srgb, var(--card) var(--g-tint, 45%), transparent);
   color: var(--ink);
   border: 1px solid var(--g-edge);
@@ -147,7 +123,6 @@ button { font: inherit; color: inherit; }
   -webkit-backdrop-filter: blur(var(--g-blur, 14px)) saturate(var(--g-sat, 1.8));
   backdrop-filter: blur(var(--g-blur, 14px)) saturate(var(--g-sat, 1.8));
 }
-:root[data-material=glass][data-glass-controls=on] #tune { background: color-mix(in srgb, var(--card) calc(var(--g-tint, 45%) + 30%), transparent); }
 :root[data-material=glass][data-glass-controls=on] #toast button { background: color-mix(in srgb, var(--ink) 12%, transparent); }
 :root[data-material=glass] .lvl .tag.dim { color: var(--mut); }
 
@@ -155,28 +130,21 @@ button { font: inherit; color: inherit; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   :root[data-material=glass] .lvl .w { fill: var(--card); }
   :root[data-material=glass] .lvl .w.grp { fill: color-mix(in srgb, var(--card) 88%, var(--ink)); }
-  :root[data-material=glass] .lvl .w.lit { fill: var(--w-acc, var(--acc)); }
-  :root[data-material=glass] .lvl .tag, :root[data-material=glass] #search, :root[data-material=glass] #toast, :root[data-material=glass] #tune { background: var(--card); }
+  :root[data-material=glass] .lvl .w.lit { fill: var(--acc); }
+  :root[data-material=glass] .lvl .tag, :root[data-material=glass] #search, :root[data-material=glass] #toast { background: var(--card); }
 }
 @media (prefers-reduced-transparency: reduce) {
   :root[data-material=glass] .lvl .gl { backdrop-filter: none; -webkit-backdrop-filter: none; }
   :root[data-material=glass] .lvl .w { fill: var(--card); }
   :root[data-material=glass] .lvl .w.grp { fill: color-mix(in srgb, var(--card) 88%, var(--ink)); }
-  :root[data-material=glass] .lvl .w.lit { fill: var(--w-acc, var(--acc)); }
-  :root[data-material=glass] .lvl .tag, :root[data-material=glass] #search, :root[data-material=glass] #toast, :root[data-material=glass] #tune { background: var(--card); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  :root[data-material=glass] .lvl .w.lit { fill: var(--acc); }
+  :root[data-material=glass] .lvl .tag, :root[data-material=glass] #search, :root[data-material=glass] #toast { background: var(--card); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 @media (prefers-contrast: more) {
   :root[data-material=glass] .lvl .w { fill: var(--card); stroke: var(--ink); stroke-width: 1.5; }
-  :root[data-material=glass] .lvl .w.lit { fill: var(--w-acc, var(--acc)); }
+  :root[data-material=glass] .lvl .w.lit { fill: var(--acc); }
 }
 
-/* Feel mode: just the wheel. One small settings button in the corner, glass like the other tools. */
-#tunebtn { position: fixed; top: max(14px, env(safe-area-inset-top)); right: 14px; z-index: 9; width: 44px; height: 44px; border-radius: 50%;
-  display: grid; place-items: center; color: var(--mut); cursor: pointer;
-  background: color-mix(in srgb, var(--card) var(--g-tint, 45%), transparent); border: 1px solid var(--g-edge, var(--line));
-  -webkit-backdrop-filter: blur(var(--g-blur, 14px)); backdrop-filter: blur(var(--g-blur, 14px)); }
-#tunebtn:focus-visible { outline: 3px solid var(--acc); outline-offset: 2px; }
-body.feel #wheel .crumb { display: none; }
 @media (prefers-contrast: more) {
   /* Increase Contrast (which iPhone Safari reports) also turns the glass solid: the calm option for glass. */
   :root[data-material=glass] .lvl .gl { backdrop-filter: none; -webkit-backdrop-filter: none; }
@@ -220,13 +188,9 @@ body.feel #wheel .crumb { display: none; }
 }
 
 
-/* ---------- recall: write or ask in Today; Observer gathers the notes that answer ----------
-   Apple HIG: your notes lead, Observer's answer is the quieter gold voice; 44 pt targets; AA contrast;
-   concentric corners (inner = outer minus padding); capsule buttons; spring motion; Reduce Motion; Increase Contrast. */
-:root { --obs-ink: light-dark(#8a6210, #e0b55a); --spring: linear(0, .16 6%, .5 16%, .82 28%, 1.01 40%, 1.05 50%, 1.03 62%, 1 76%, .995 88%, 1); }
-#recall { position: absolute; left: 0; top: 0; }
-.r-you { position: absolute; left: -26px; top: -26px; width: 52px; height: 52px; border-radius: 50%; border: 2px solid var(--ink); background: var(--card); display: grid; place-items: center; font-weight: 600; font-size: 13px; }
-.r-col { position: absolute; display: flex; flex-direction: column; gap: 10px; }
+/* Apple HIG: your words lead, Observer's parts are the quieter gold voice; 44 pt targets; AA contrast;
+   concentric corners (inner = outer minus padding); capsule buttons; Reduce Motion; Increase Contrast. */
+:root { --obs-ink: light-dark(#8a6210, #e0b55a); }
 /* Empty slots (Dec 15): fully disabled, like an empty slot in a game. A hollow socket with a dashed
    rim: the hexagon still reads as six directions, but nothing here can light up or be picked. */
 .lvl .w.empty, :root[data-material=glass] .lvl .w.empty {

@@ -1,9 +1,9 @@
-//! A note is a brain dump: you blab into one box, and Observer skims it and pulls it apart into
-//! small items (where you were, what you did, how you felt, what you thought, what's left to do),
-//! so later you get the gist at a glance. The original is never touched.
+//! A node is a brain dump: Observer splits it into ideas (space.rs `segments`) and names each
+//! idea's part: where you were, what you did, how you felt, what you thought, what's left to do.
+//! The original words are never touched.
 //!
-//! This file holds the items and a rough on-device split that needs no AI. A better split from
-//! Claude (only after the person allows it) arrives as JSON and is checked by [`from_claude`].
+//! This file holds the parts ([`Kind`]), the sentence split and the on-device keyword rules that
+//! pick a part ([`classify`]). No AI needed.
 
 use serde::{Deserialize, Serialize};
 
@@ -26,9 +26,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// The order groups show in an open note.
-    pub const ORDER: [Kind; 5] = [Kind::Where, Kind::Did, Kind::Felt, Kind::Thought, Kind::Todo];
-
     pub fn heading(self) -> &'static str {
         match self {
             Kind::Where => "Where",
@@ -38,26 +35,6 @@ impl Kind {
             Kind::Todo => "To-do",
         }
     }
-
-    pub fn parse(s: &str) -> Option<Kind> {
-        Some(match s.trim().to_lowercase().as_str() {
-            "where" | "place" | "places" => Kind::Where,
-            "doing" | "did" | "activity" => Kind::Did,
-            "felt" | "feeling" | "feelings" | "mood" => Kind::Felt,
-            "thinking" | "thought" | "thoughts" | "idea" | "ideas" => Kind::Thought,
-            "todo" | "to-do" | "todos" | "to-dos" | "task" | "tasks" => Kind::Todo,
-            _ => return None,
-        })
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Item {
-    pub kind: Kind,
-    pub text: String,
-    /// True once the person edited it: then it is their words, not Observer's.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub yours: bool,
 }
 
 const TODO: &[&str] = &[
@@ -142,57 +119,25 @@ fn push(out: &mut Vec<String>, cur: &mut String) {
     cur.clear();
 }
 
-/// The rough on-device split: one item per sentence, sorted by keywords.
-pub fn local(text: &str) -> Vec<Item> {
-    sentences(text).into_iter().map(|s| Item { kind: classify(&s), text: s, yours: false }).collect()
-}
-
-/// Claude's answer, checked: known kinds only, non-empty text, at most 40 items of 200 characters.
-/// None when the answer has no usable items, so the on-device split stays.
-pub fn from_claude(raw: &[(String, String)]) -> Option<Vec<Item>> {
-    let items: Vec<Item> = raw
-        .iter()
-        .filter_map(|(k, t)| {
-            let text: String = t.trim().chars().take(200).collect();
-            (!text.is_empty()).then_some(Item { kind: Kind::parse(k)?, text, yours: false })
-        })
-        .take(40)
-        .collect();
-    (!items.is_empty()).then_some(items)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn splits_a_brain_dump() {
-        let items = local(
+        let s = sentences(
             "Went to the lake with Sam this morning. Swam for an hour! Felt really calm after. \
              I think I should start a photo journal. Need to call mom about Sunday",
         );
-        let kinds: Vec<Kind> = items.iter().map(|i| i.kind).collect();
+        let kinds: Vec<Kind> = s.iter().map(|t| classify(t)).collect();
         assert_eq!(kinds, vec![Kind::Where, Kind::Did, Kind::Felt, Kind::Thought, Kind::Todo]);
-        assert_eq!(items[1].text, "Swam for an hour!");
+        assert_eq!(s[1], "Swam for an hour!");
     }
 
     #[test]
     fn times_and_bullets_stay_whole() {
         let s = sentences("- Gym at 6.30\n- buy milk");
         assert_eq!(s, vec!["Gym at 6.30", "buy milk"]);
-    }
-
-    #[test]
-    fn claude_answer_is_checked() {
-        let raw = vec![
-            ("feeling".to_string(), "Calm after swimming".to_string()),
-            ("weather".to_string(), "Sunny".to_string()),
-            ("todo".to_string(), "  ".to_string()),
-        ];
-        let items = from_claude(&raw).unwrap();
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].kind, Kind::Felt);
-        assert!(from_claude(&[]).is_none());
     }
 
     #[test]
