@@ -26,6 +26,24 @@ pub const LIFE: &str = "life";
 pub const MAX_SPACES: usize = 5;
 /// An aspect becomes its own node once it comes up this many times in a space.
 pub const ANCHOR_AT: usize = 2;
+/// The still layout (see "layout: sunflowers" in Book): the golden angle, the first seat's
+/// distance from its aspect, how fast the spiral widens, and the least room between two thoughts.
+/// The current layout rules: 2 = sunflowers (Dec 19). Saves from before get one Tidy up.
+pub const LAYOUT: u32 = 2;
+const GOLDEN: f64 = 2.399_963_229_728_653;
+const SEAT_R0: f64 = 34.0;
+const SEAT_C: f64 = 15.0;
+const SEAT_GAP: f64 = 26.0;
+/// How many free seats a thought that names a second aspect may pick from (the one facing it wins).
+const FACE_CHOICES: usize = 3;
+/// Gaps between two aspects' room: small when they share thoughts, wide when they share none.
+const GAP_NEAR: f64 = 36.0;
+const GAP_FAR: f64 = 80.0;
+
+/// The room an aspect keeps for its sunflower: its thoughts now, with space to grow by half.
+fn reach(n: usize) -> f64 {
+    SEAT_R0 + SEAT_C * ((n.max(2) as f64) * 1.5).sqrt()
+}
 /// Icons a space can wear (line icons, Lucide names).
 pub const SPACE_ICONS: &[&str] = &["sun", "feather", "flame", "moon", "mountain", "waves", "leaf", "compass", "castle", "book-open", "globe", "shell"];
 
@@ -101,6 +119,9 @@ pub struct Moment {
     /// Part of the try-out data (one switch takes it all away again).
     #[serde(default)]
     pub sample: bool,
+    /// The aspect it settled with (its key); the spoke at rest goes there. Set once, by settle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
 }
 
 impl Moment {
@@ -189,6 +210,9 @@ pub struct Book {
     /// ... and "this is not an aspect" (space, key). Observer never brings it back.
     #[serde(default)]
     pub removed: Vec<(String, String)>,
+    /// Which layout rules the saved positions follow; older saves are tidied once (see LAYOUT).
+    #[serde(default)]
+    pub layout: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -559,6 +583,7 @@ impl Book {
                 links: Vec::new(),
                 causes: Vec::new(),
                 from: None,
+                home: None,
                 sample: false,
             });
             b.settle(&n.id);
@@ -568,7 +593,7 @@ impl Book {
     }
 
     pub fn new() -> Self {
-        Book { spaces: vec![Space { id: LIFE.into(), name: "Life".into(), icon: "sun".into(), kind: SpaceKind::Life, cause: false, view: None, loose: None }], current: LIFE.into(), ..Default::default() }
+        Book { spaces: vec![Space { id: LIFE.into(), name: "Life".into(), icon: "sun".into(), kind: SpaceKind::Life, cause: false, view: None, loose: None }], current: LIFE.into(), layout: LAYOUT, ..Default::default() }
     }
 
     pub fn space(&self, id: &str) -> Option<&Space> {
@@ -704,6 +729,34 @@ impl Book {
         out
     }
 
+    /// The aspect a thought lives with: the one it settled with, if that still has a node.
+    pub fn home_of(&self, m: &Moment) -> Option<&Anchor> {
+        m.home.as_deref().and_then(|k| self.anchor(&m.space, k))
+    }
+
+    /// Where a thought should live: of the aspects it names that have a node, the one you
+    /// mention least (the most specific; a tie goes to the one named first).
+    fn pick_home(&self, m: &Moment, mentions: &HashMap<String, Vec<String>>) -> Option<String> {
+        self.aspects_of(m)
+            .into_iter()
+            .filter(|a| self.anchor(&m.space, &a.key).is_some())
+            .enumerate()
+            .min_by_key(|(i, a)| (mentions.get(&a.key).map_or(0, |v| v.len()), *i))
+            .map(|(_, a)| a.key)
+    }
+
+    /// Bring saves made under older layout rules in line, once (pinned and hand-moved stay).
+    pub fn upgrade_layout(&mut self) {
+        if self.layout >= LAYOUT {
+            return;
+        }
+        let spaces: Vec<String> = self.spaces.iter().map(|s| s.id.clone()).collect();
+        for sp in spaces {
+            self.tidy_layout(&sp);
+        }
+        self.layout = LAYOUT;
+    }
+
     /// Which moments mention each aspect, per key, in a space.
     pub fn mentions(&self, space: &str) -> HashMap<String, Vec<String>> {
         let mut out: HashMap<String, Vec<String>> = HashMap::new();
@@ -715,15 +768,34 @@ impl Book {
         out
     }
 
-    fn free_spot(&self, space: &str, around: Pt, start_r: f64, skip: &str, gap_m: f64, gap_a: f64) -> Pt {
-        let others: Vec<Pt> = self.in_space(space).filter(|m| m.id != skip && m.placed).map(|m| m.pos()).collect();
-        let anchors: Vec<Pt> = self.anchors_in(space).map(|a| a.pos()).collect();
-        let ok = |p: Pt| others.iter().all(|o| (*o - p).len() >= gap_m) && anchors.iter().all(|o| (*o - p).len() >= gap_a);
-        // A spiral out from the spot: the first free place on it. Same answer every time (no randomness).
-        let golden = 2.399_963_229_728_653;
-        for i in 0..900 {
-            let r = if i == 0 { start_r } else { start_r + (i as f64).sqrt() * 9.0 };
-            let a = i as f64 * golden + 0.6;
+    /* ---------- layout: sunflowers (Dec 19, second pass, first principles) ----------
+    What you need when you look at a space: (1) see what your life or world is made of at a
+    glance, (2) see which parts belong together, (3) find where a thought went by what it
+    mentions, (4) nothing ever shifts under you. The first Dec 19 layout put a thought between
+    ALL the aspects it mentions, so most thoughts floated in the gaps on long lines, nothing
+    looked like it belonged anywhere, and the space read as a tangle.
+    Now (after PhylloTrees, Neumann et al. 2006, and GMap's "clusters as countries"):
+    - ONE HOME: a thought lives with the most specific aspect it names, the one you mention
+      least (Mum comes up everywhere; "the harbour" says more about this thought). This also
+      gives every aspect thoughts of its own instead of one big hub swallowing them all.
+    - SUNFLOWER: an aspect's thoughts fill seats on a sunflower spiral around it, oldest
+      closest, newest on the outside. A new thought takes the next free seat, so it never
+      pushes an older one: the cluster grows like rings in a tree, and its size shows how much
+      you talk about it. A thought that also names another aspect takes the free seat (of the
+      next three) that faces that aspect, so it leans toward it.
+    - LINES at rest: one short spoke from each thought to its home. Its other aspects show
+      when you open it (Connections), not as long lines across the space.
+    - DISTANCE MEANS SOMETHING: aspects that share thoughts sit side by side with a small gap;
+      aspects that share nothing keep a wide gap. Each aspect keeps room for its sunflower to grow.
+    - LOOSE THOUGHTS (no aspect) get their own sunflower below the landmarks.
+    Same standing rules: each thing settles once and stays still; zoom never moves anything;
+    pinned or hand-moved things never move. Tidy up redoes a whole space, undoable. */
+
+    /// A spiral out from `around` (same answer every time): the first point `ok` accepts.
+    fn spiral(around: Pt, ok: impl Fn(Pt) -> bool) -> Pt {
+        for i in 0..6000 {
+            let r = (i as f64).sqrt() * 10.0;
+            let a = i as f64 * GOLDEN;
             let p = Pt::new((around.x + r * a.cos()).round(), (around.y + r * a.sin()).round());
             if ok(p) {
                 return p;
@@ -732,75 +804,60 @@ impl Book {
         around
     }
 
-    /* ---------- layout: landmarks, orbits, loose thoughts (Dec 19, first principles) ----------
-    What you need when you look at a space: (1) see what your life or world is made of (the
-    people, places and topics) at a glance, (2) see which of them belong together, (3) find
-    where any thought went, by what it mentions. The Dec 18 layout dropped each aspect wherever
-    its first two moments happened to be, so related aspects ended up far apart, lines crossed,
-    and thoughts with no aspect trailed off in a chain. Now:
-    - LANDMARKS: aspects are placed by what they share. An aspect sits next to the aspects it
-      shares moments with (weighted by how many); one that shares nothing starts a new area.
-      The more you mention it, the bigger it is drawn.
-    - ORBITS: a moment about one aspect circles that aspect; a moment about several sits
-      between them, so it bridges them.
-    - LOOSE THOUGHTS: moments with no aspect gather in one quiet spot below the landmarks,
-      oldest in the middle, instead of trailing off.
-    Still the same rules: each thing settles once and then stays still; zoom never moves
-    anything; pinned or hand-moved things never move. Tidy up (Settings) redoes the layout
-    for a whole space on request, and can be undone. */
-
-    /// Where a new aspect goes: next to the aspects it shares moments with.
+    /// Where a new aspect goes: touching the aspects it shares thoughts with, a wide gap from the
+    /// rest, with room for its sunflower.
     fn place_anchor(&self, space: &str, key: &str, mentions: &HashMap<String, Vec<String>>, skip: &str) -> Pt {
         let mine: HashSet<&String> = mentions.get(key).map(|v| v.iter().collect()).unwrap_or_default();
-        let mut pull: Vec<(Pt, f64)> = Vec::new();
-        for b in self.anchors_in(space) {
-            let shared = mentions.get(&b.key).map(|v| v.iter().filter(|i| mine.contains(i)).count()).unwrap_or(0);
-            if shared > 0 {
-                pull.push((b.pos(), shared as f64));
-            }
-        }
-        if !pull.is_empty() {
-            let w: f64 = pull.iter().map(|(_, w)| w).sum();
-            let c = pull.iter().fold(Pt::ZERO, |acc, (p, wt)| acc + *p * (*wt / w));
-            return self.free_spot(space, c, 150.0, skip, 44.0, 170.0);
-        }
-        let all: Vec<Pt> = self.anchors_in(space).map(|a| a.pos()).collect();
-        if all.is_empty() {
-            // The first landmark: where its moments are, or the middle of an empty space.
+        let count = |k: &str| mentions.get(k).map_or(0, |v| v.len());
+        let me = reach(count(key));
+        // (where, how far it must stay, how many thoughts it shares with this one)
+        let others: Vec<(Pt, f64, usize)> = self
+            .anchors_in(space)
+            .filter(|b| b.key != key)
+            .map(|b| {
+                let shared = mentions.get(&b.key).map_or(0, |v| v.iter().filter(|i| mine.contains(i)).count());
+                (b.pos(), me + reach(count(&b.key)) + if shared > 0 { GAP_NEAR } else { GAP_FAR }, shared)
+            })
+            .collect();
+        let near: Vec<(Pt, f64)> = others.iter().filter(|o| o.2 > 0).map(|o| (o.0, o.2 as f64)).collect();
+        let target = if !near.is_empty() {
+            let w: f64 = near.iter().map(|(_, w)| w).sum();
+            near.iter().fold(Pt::ZERO, |acc, (p, wt)| acc + *p * (*wt / w))
+        } else if !others.is_empty() {
+            centroid(&others.iter().map(|o| o.0).collect::<Vec<_>>())
+        } else {
+            // The first landmark: where its thoughts are, or the middle of an empty space.
             let pts: Vec<Pt> = mine.iter().filter_map(|i| self.get(i)).filter(|o| o.placed && o.id != skip).map(|o| o.pos()).collect();
-            return if pts.is_empty() { Pt::ZERO } else { self.free_spot(space, centroid(&pts), 0.0, skip, 44.0, 170.0) };
-        }
-        // Shares nothing yet: a new area, just outside the others.
-        self.free_spot(space, centroid(&all), 260.0, skip, 44.0, 230.0)
+            if pts.is_empty() { Pt::ZERO } else { centroid(&pts) }
+        };
+        let theirs: Vec<Pt> = self.in_space(space).filter(|m| m.placed && m.id != skip && !mine.contains(&m.id)).map(|m| m.pos()).collect();
+        Self::spiral(target, |p| others.iter().all(|(o, d, _)| (*o - p).len() >= *d) && theirs.iter().all(|o| (*o - p).len() >= SEAT_R0))
     }
 
-    /// The one spot where thoughts with no aspect gather (fixed once per space).
+    /// The one spot where thoughts with no aspect gather (fixed once per space, once there are landmarks).
     fn loose_spot(&mut self, space: &str) -> Pt {
         if let Some((x, y)) = self.space(space).and_then(|s| s.loose) {
             return Pt::new(x, y);
         }
-        let all: Vec<Pt> = self.anchors_in(space).map(|a| a.pos()).collect();
+        let mentions = self.mentions(space);
+        let all: Vec<(Pt, f64)> = self.anchors_in(space).map(|a| (a.pos(), reach(mentions.get(&a.key).map_or(0, |v| v.len())))).collect();
         if all.is_empty() {
-            // No landmarks yet: don't fix the spot until there are some.
             return Pt::ZERO;
         }
-        let p = {
-            let c = centroid(&all);
-            let low = all.iter().map(|p| p.y).fold(f64::MIN, f64::max);
-            Pt::new(c.x.round(), (low + 240.0).round())
-        };
+        let c = centroid(&all.iter().map(|a| a.0).collect::<Vec<_>>());
+        let low = all.iter().map(|(p, r)| p.y + r).fold(f64::MIN, f64::max);
+        let p = Pt::new(c.x.round(), (low + GAP_FAR).round());
         if let Some(s) = self.space_mut(space) {
             s.loose = Some((p.x, p.y));
         }
         p
     }
 
-    /// Redo the layout of a whole space on request: landmarks by what they share, moments in
-    /// their orbits, loose thoughts together. Pinned moments and aspects you moved stay put.
+    /// Redo the layout of a whole space on request. The most mentioned aspect goes first, then
+    /// always the one most tied to those already placed, so related ones end up side by side.
+    /// Pinned thoughts and aspects you moved stay put.
     pub fn tidy_layout(&mut self, space: &str) {
         let mentions = self.mentions(space);
-        let mut keys: Vec<(String, usize)> = mentions.iter().filter(|(_, v)| v.len() >= ANCHOR_AT).map(|(k, v)| (k.clone(), v.len())).collect();
-        keys.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         let old: Vec<Anchor> = self.anchors.iter().filter(|a| a.space == space).cloned().collect();
         self.anchors.retain(|a| a.space != space || a.moved);
         for m in self.moments.iter_mut().filter(|m| m.space == space && !m.pinned) {
@@ -809,7 +866,16 @@ impl Book {
         if let Some(s) = self.space_mut(space) {
             s.loose = None;
         }
-        for (key, _) in keys {
+        let mut todo: Vec<String> = mentions.iter().filter(|(_, v)| v.len() >= ANCHOR_AT).map(|(k, _)| k.clone()).collect();
+        todo.sort();
+        while !todo.is_empty() {
+            let placed: Vec<&String> = self.anchors_in(space).map(|a| &a.key).collect();
+            let tie = |k: &String| -> usize {
+                let mine: HashSet<&String> = mentions[k].iter().collect();
+                placed.iter().map(|p| mentions.get(*p).map_or(0, |v| v.iter().filter(|i| mine.contains(i)).count())).sum()
+            };
+            let (i, _) = todo.iter().enumerate().max_by(|(_, a), (_, b)| (tie(a), mentions[*a].len()).cmp(&(tie(b), mentions[*b].len())).then(b.cmp(a))).unwrap();
+            let key = todo.remove(i);
             if self.anchor(space, &key).is_some() {
                 continue;
             }
@@ -830,9 +896,9 @@ impl Book {
         }
     }
 
-    /// Settle a moment once (Dec 19 layout, see above): in its aspect's orbit, between its
-    /// aspects, or with the loose thoughts. An aspect mentioned for the second time gets its own
-    /// node first. Pinned moments stay put. Returns where it settled.
+    /// Settle a thought once (see the layout note above): a seat in its home aspect's sunflower,
+    /// or in the loose sunflower. An aspect mentioned for the second time gets its own node
+    /// first. Pinned thoughts stay put. Returns where it settled.
     pub fn settle(&mut self, id: &str) -> Option<Pt> {
         let m = self.get(id)?.clone();
         let space = m.space.clone();
@@ -852,23 +918,46 @@ impl Book {
             }
             return Some(m.pos());
         }
-        let mine: Vec<Pt> = self.aspects_of(&m).iter().filter_map(|a| self.anchor(&space, &a.key)).map(|a| a.pos()).collect();
-        let home = match mine.len() {
-            // In orbit around its one aspect.
-            1 => self.free_spot(&space, mine[0], 52.0, id, 26.0, 40.0),
-            // Between its aspects: a bridge.
-            n if n > 1 => self.free_spot(&space, centroid(&mine), 0.0, id, 26.0, 40.0),
-            // No aspect: with the other loose thoughts.
-            _ => {
-                let at = self.loose_spot(&space);
-                self.free_spot(&space, at, 0.0, id, 26.0, 60.0)
-            }
+        let key = self.pick_home(&m, &mentions);
+        let centre_of = |k: &str| self.anchor(&space, k).map(|a| a.pos());
+        let others: Vec<Pt> = self.aspects_of(&m).iter().filter(|a| Some(&a.key) != key.as_ref()).filter_map(|a| centre_of(&a.key)).collect();
+        let (centre, inner) = match key.as_deref().and_then(centre_of) {
+            Some(home) => (home, SEAT_R0),
+            None => (self.loose_spot(&space), 0.0),
         };
+        let toward = (!others.is_empty()).then(|| centroid(&others));
+        let home = self.seat(&space, id, centre, inner, toward);
         let mm = self.get_mut(id)?;
         mm.x = home.x;
         mm.y = home.y;
         mm.placed = true;
+        mm.home = key;
         Some(home)
+    }
+
+    /// The next free seat on the sunflower around `centre` (Vogel's spiral, seat i at radius
+    /// inner + SEAT_C * sqrt(i)). With `toward`, the free seat of the next few that faces it.
+    fn seat(&self, space: &str, skip: &str, centre: Pt, inner: f64, toward: Option<Pt>) -> Pt {
+        let others: Vec<Pt> = self.in_space(space).filter(|m| m.id != skip && m.placed).map(|m| m.pos()).collect();
+        let anchors: Vec<Pt> = self.anchors_in(space).map(|a| a.pos()).collect();
+        let free = |p: Pt| others.iter().all(|o| (*o - p).len() >= SEAT_GAP) && anchors.iter().all(|o| (*o - p).len() >= SEAT_R0);
+        let mut found: Vec<Pt> = Vec::new();
+        for i in 0..4000 {
+            let r = inner + SEAT_C * (i as f64).sqrt();
+            let a = i as f64 * GOLDEN;
+            let p = Pt::new((centre.x + r * a.cos()).round(), (centre.y + r * a.sin()).round());
+            if free(p) {
+                found.push(p);
+                if toward.is_none() || found.len() == FACE_CHOICES {
+                    break;
+                }
+            }
+        }
+        match toward {
+            Some(t) => found.into_iter().min_by(|a, b| (*a - t).len().total_cmp(&(*b - t).len())),
+            None => found.into_iter().next(),
+        }
+        .unwrap_or(centre)
     }
 
     /// Aspect nodes nothing mentions any more (after a trash) go away.
@@ -1058,6 +1147,7 @@ impl Book {
                 links: Vec::new(),
                 causes: Vec::new(),
                 from: Some(id.to_string()),
+                home: None,
                 sample: m.sample,
             });
             self.settle(&nid);
@@ -1225,6 +1315,7 @@ impl Book {
                 links: Vec::new(),
                 causes: causes.iter().map(|c| c.to_string()).collect(),
                 from: None,
+                home: None,
                 sample: true,
             });
             self.settle(id);
@@ -1263,6 +1354,7 @@ impl Book {
                 links: Vec::new(),
                 causes: Vec::new(),
                 from: None,
+                home: None,
                 sample: true,
             });
             self.settle(id);
@@ -1675,6 +1767,7 @@ mod tests {
             links: vec![],
             causes: vec![],
             from: None,
+            home: None,
             sample: false,
         });
         let keys: Vec<String> = b.aspects_of(b.get("a").unwrap()).into_iter().map(|a| a.key).collect();
@@ -1683,18 +1776,13 @@ mod tests {
     }
 
     #[test]
-    fn twice_makes_an_aspect_node_and_moments_settle_near_it() {
+    fn twice_makes_an_aspect_node_and_nothing_overlaps() {
         let b = book();
-        let jonas = b.anchor(LIFE, "jonas").expect("Jonas comes up more than once");
+        assert!(b.anchor(LIFE, "jonas").is_some(), "Jonas comes up more than once");
         for id in b.about(LIFE, "jonas") {
             let m = b.get(&id).unwrap();
             assert!(m.placed);
         }
-        // A moment about Jonas only sits close to him.
-        let m = b.get("s-l7").unwrap();
-        let near: Vec<Pt> = b.aspects_of(m).iter().filter_map(|a| b.anchor(LIFE, &a.key)).map(|a| a.pos()).collect();
-        assert!((m.pos() - centroid(&near)).len() < 200.0);
-        let _ = jonas;
         // Nothing sits on top of anything else.
         let pts: Vec<Pt> = b.in_space(LIFE).map(|m| m.pos()).collect();
         for (i, p) in pts.iter().enumerate() {
@@ -1733,6 +1821,56 @@ mod tests {
         for (id, p) in before {
             assert_eq!(b.get(&id).unwrap().pos(), p, "{id} moved");
         }
+    }
+
+    #[test]
+    fn each_thought_lives_with_one_aspect_in_its_sunflower() {
+        let b = book();
+        for sp in [LIFE, "s-sela"] {
+            let men = b.mentions(sp);
+            for m in b.in_space(sp) {
+                let Some(home) = b.home_of(m) else { continue };
+                // Home = the aspect it names that you mention least.
+                let least = b.aspects_of(m).iter().filter(|a| b.anchor(sp, &a.key).is_some()).map(|a| men[&a.key].len()).min().unwrap();
+                assert_eq!(men[&home.key].len(), least, "{}", m.id);
+                // Close to home, closer than to any other aspect.
+                let d = (m.pos() - home.pos()).len();
+                assert!(d >= SEAT_R0 - 1.0 && d < reach(men[&home.key].len()) + SEAT_C, "{} is {d} from home", m.id);
+                for o in b.anchors_in(sp).filter(|o| o.key != home.key) {
+                    assert!((m.pos() - o.pos()).len() > d, "{} sits nearer {} than its home", m.id, o.key);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn aspects_that_share_nothing_keep_a_wide_gap() {
+        let b = book();
+        let men = b.mentions(LIFE);
+        let an: Vec<&Anchor> = b.anchors_in(LIFE).collect();
+        for (i, x) in an.iter().enumerate() {
+            for y in &an[i + 1..] {
+                let shared = men[&x.key].iter().any(|id| men[&y.key].contains(id));
+                let room = reach(men[&x.key].len()) + reach(men[&y.key].len());
+                let gap = if shared { GAP_NEAR } else { GAP_FAR };
+                assert!((x.pos() - y.pos()).len() >= room + gap - 1.0, "{} and {}", x.key, y.key);
+            }
+        }
+    }
+
+    #[test]
+    fn old_saves_get_the_new_layout_once() {
+        let mut b = book();
+        b.layout = 0;
+        b.get_mut("s-l3").unwrap().pinned = true;
+        b.get_mut("s-l3").unwrap().x = 999.0;
+        b.upgrade_layout();
+        assert_eq!(b.layout, LAYOUT);
+        assert_eq!(b.get("s-l3").unwrap().x, 999.0, "pinned stays");
+        let after: Vec<Pt> = b.moments.iter().map(|m| m.pos()).collect();
+        b.upgrade_layout();
+        assert_eq!(after, b.moments.iter().map(|m| m.pos()).collect::<Vec<_>>(), "only once");
+        assert_eq!(Book::new().layout, LAYOUT, "a new book needs no upgrade");
     }
 
     #[test]
