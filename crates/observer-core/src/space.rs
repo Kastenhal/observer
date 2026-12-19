@@ -181,7 +181,7 @@ pub struct Book {
 
 /// Words the device's rules may catch that are never aspects (capitalised starters, adjectives).
 const NOT_ASPECTS: &[&str] = &[
-    "because", "year", "at", "after", "before", "when", "then", "so", "but", "and", "later", "today", "yesterday", "tomorrow",
+    "because", "feeling", "feel", "felt", "thought", "idea", "stuff", "honestly", "year", "at", "after", "before", "when", "then", "so", "but", "and", "later", "today", "yesterday", "tomorrow",
     "i", "we", "elder", "younger", "older", "first", "last", "next", "other", "same", "whole", "only", "maybe", "also", "still",
     "coffee", "long", "short", "bad", "good", "great", "nice", "lunch", "dinner", "breakfast", "morning", "evening", "night", "home",
     "just", "really", "finally", "again", "everything", "nothing", "something", "everyone", "someone",
@@ -1050,12 +1050,21 @@ const PLAIN_WORDS: &[&str] = &[
     "weeks", "week", "days", "years", "year", "night", "morning", "both", "neither", "first", "every",
 ];
 
+/// Vague words that say nothing about what happened (Markus: "Feeling? What does that mean?").
+const ABSTRACT: &[&str] = &[
+    "feel", "feels", "feeling", "felt", "thought", "thoughts", "idea", "ideas", "stuff", "kind", "sort", "way",
+    "lot", "lots", "bit", "part", "point", "fact", "case", "reason", "mood", "vibe", "sense", "moment", "life",
+    "lighter", "heavy", "head", "fine", "okay", "nice", "weird", "again", "instead", "every", "woke", "slow",
+    "bad", "better", "worse", "best", "worst", "happy", "sad", "tired", "real", "whole", "half", "late", "early",
+];
+
 fn content_words(text: &str, skip: &str) -> Vec<String> {
     let skip_words: Vec<&str> = skip.split_whitespace().collect();
     let mut out: Vec<String> = Vec::new();
     for raw in text.split(|c: char| !(c.is_alphanumeric() || c == '\'')) {
         let w = singular(&raw.to_lowercase().replace("'s", ""));
-        if w.chars().count() < 4 || PLAIN_WORDS.contains(&w.as_str()) || skip_words.contains(&w.as_str()) || out.contains(&w) {
+        let doing = w.ends_with("ing") || w.ends_with("ed") || w.ends_with("ly") || w.ends_with("ful") || w.ends_with("ous");
+        if w.chars().count() < 4 || doing || PLAIN_WORDS.contains(&w.as_str()) || ABSTRACT.contains(&w.as_str()) || skip_words.contains(&w.as_str()) || out.contains(&w) {
             continue;
         }
         out.push(w);
@@ -1199,8 +1208,10 @@ impl Book {
         v.once = (0..said.len()).filter(|&i| !taken[i]).map(|i| said[i].clone()).collect();
         // Lately: the topic of each recent idea, newest first, up to three.
         for (i, _) in said.iter().enumerate().take(6) {
+            // Only named things (other aspects) or a thread's topic: never a stray word.
+            let aspect_of_idea = segs_by_text.get(&said[i].text).into_iter().flatten().find(|a| a.key != key).map(|a| shown(&a.name));
             let pick = v.threads.iter().find(|t| t.said.iter().any(|x| x.text == said[i].text)).map(|t| t.label.clone())
-                .or_else(|| topics[i].first().map(|(_, l)| l.clone()));
+                .or(aspect_of_idea);
             if let Some(p) = pick {
                 let is_person = segs_by_text.values().flatten().any(|x| x.kind == AKind::Person && shown(&x.name) == p);
                 let shown_p = if is_person { p } else { natural(&p, &said[i].text) };
