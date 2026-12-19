@@ -8,111 +8,29 @@
 </head>
 <body>
 <main id="surface" aria-label="Observer canvas. Press Space to open the wheel.">
-  <div id="world">
-    <div id="nodes"></div>
-  </div>
+  <div id="world"></div>
 </main>
-<div id="aim" aria-hidden="true"></div>
+<div id="sheet" hidden role="dialog" aria-label="Open node"></div>
 <div id="wheel" hidden role="menu" aria-label="Wheel">
   <svg class="trail" aria-hidden="true"></svg>
   <div class="crumb"></div>
 </div>
-<div id="hint" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="live" class="sr" aria-live="polite"></div>
 <script>
-// Where a node was made (Dec 17). Asked of this device only; nothing is sent anywhere.
-// Answers [lat, lon, accuracy] or null (no permission, no signal, or not allowed in this frame).
-window.observerPlace = () => new Promise((done) => {
-  try {
-    if (!navigator.geolocation) return done(null);
-    navigator.geolocation.getCurrentPosition(
-      (p) => done([p.coords.latitude, p.coords.longitude, p.coords.accuracy || 0]),
-      () => done(null),
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 120000 });
-  } catch (e) { done(null); }
-});
-// Speak a node (Dec 17). On iPhone the keyboard's own mic does this (on the phone). Where the
-// viewer offers dictation (Chrome or Brave on the PC), a mic button shows in the open node.
+// Talk instead of typing (Dec 18: "type or talk"). Where the viewer offers dictation (Chrome or Brave on
+// the PC), the mic button listens and types into the box it belongs to. On iPhone the keyboard's own
+// mic does this, so the button just puts the cursor in the box.
 (async () => {
   let d = null;
   try { d = window.claude && window.claude.use ? await window.claude.use("dictation") : null; } catch (e) { d = null; }
   if (!d) return;
-  let ta = null, on = false, btn = null;
-  const mic = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>';
-  const add = (t) => { if (!ta || !t) return; const sep = ta.value && !/\s$/.test(ta.value) ? " " : ""; ta.value += sep + t; ta.dispatchEvent(new Event("input", { bubbles: true })); };
+  let box = null, on = false;
+  const add = (t) => { if (!box || !t) return; const sep = box.value && !/\s$/.test(box.value) ? " " : ""; box.value += sep + t; box.dispatchEvent(new Event("input", { bubbles: true })); };
   d.onFinal(({ text }) => add(text));
-  d.onState(({ state }) => { on = state === "listening"; if (btn) { btn.classList.toggle("on", on); btn.setAttribute("aria-pressed", on ? "true" : "false"); } });
-  new MutationObserver(() => {
-    const ed = document.querySelector(".note-ed");
-    if (!ed || ed.querySelector(".ne-mic")) return;
-    const bar = ed.querySelector(".ne-bar");
-    if (!bar) return;
-    btn = document.createElement("button");
-    btn.type = "button"; btn.className = "ne-mic"; btn.innerHTML = mic;
-    btn.setAttribute("aria-label", "Speak"); btn.setAttribute("aria-pressed", "false");
-    btn.addEventListener("click", () => {
-      ta = ed.querySelector("textarea");
-      if (on) { d.stop().catch(() => {}); return; }
-      d.start().catch(() => {});
-    });
-    bar.prepend(btn);
-  }).observe(document.body, { childList: true });
+  d.onState(({ state }) => { on = state === "listening"; document.querySelectorAll(".w-mic, .f-mic").forEach((b) => b.classList.toggle("listening", on)); });
+  window.observerTalk = (el) => { box = el; if (on) { d.stop().catch(() => {}); return; } d.start().catch(() => {}); };
 })();
-</script>
-<script>
-// Observer asks Claude to sort a note into items (where, doing, feeling, thinking, todo).
-// Only the published prototype may ask Claude, and the viewer asks the person once before the first
-// call. Anywhere else this answers null and the rough on-device split stays.
-window.observerSort = async (text) => {
-  try {
-    const sample = window.claude && window.claude.use ? await window.claude.use("sample") : null;
-    if (!sample) return null;
-    const ask = "You sort one person's private note into short items for their own journal. Pull out: " +
-      "where (places they were), doing (what they did), feeling (how they felt), thinking (thoughts, ideas, opinions), " +
-      "todo (things they still need to do). Rules: keep their own words and first person where you can; one short line per " +
-      "item, under 15 words; never add anything that is not in the note; skip kinds that do not appear. " +
-      "Also list its aspects: the specific people, places, things, activities and feelings it mentions that could come up " +
-      "again on other days (names like Anna, places like the gym, things like the car, activities like running, feelings like " +
-      "anxious). Use a short name, the way they would say it; no generic words (day, time, stuff). " +
-      'Answer with JSON only: {"items":[{"kind":"where|doing|feeling|thinking|todo","text":"..."}],' +
-      '"aspects":[{"kind":"person|place|thing|activity|feeling","name":"..."}]}\n\nThe note:\n' + text;
-    const v = await sample.json(ask, { modelTier: "quick" });
-    const items = Array.isArray(v) ? v : v && Array.isArray(v.items) ? v.items : null;
-    if (!items) return null;
-    const out = items.filter((i) => i && typeof i.kind === "string" && typeof i.text === "string").map((i) => [i.kind, i.text]);
-    // Aspects ride along as ["@kind", name] pairs.
-    const asp = v && Array.isArray(v.aspects) ? v.aspects : [];
-    for (const a of asp) if (a && typeof a.kind === "string" && typeof a.name === "string") out.push(["@" + a.kind, a.name]);
-    return out;
-  } catch (e) {
-    console.warn("Observer could not ask Claude:", e && e.code);
-    return null;
-  }
-};
-// A short, quiet summary of one aspect, from the nodes it appears in (newest first). Same rules: only
-// in the published prototype, after the person said yes once. Anywhere else: null (Observer's own line stays).
-window.observerCopy = (text) => {
-  // Copy from a node's wheel. The clipboard API first; the old way if this frame isn't allowed to.
-  const old = () => { const t = document.createElement("textarea"); t.value = text; t.setAttribute("readonly", ""); t.style.cssText = "position:fixed;opacity:0;left:-9999px"; document.body.appendChild(t); t.select(); try { document.execCommand("copy"); } catch (e) {} t.remove(); };
-  try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(old); else old(); } catch (e) { old(); }
-};
-window.observerSummary = async (name, kind, texts) => {
-  try {
-    const sample = window.claude && window.claude.use ? await window.claude.use("sample") : null;
-    if (!sample) return null;
-    const ask = "These are one person's private journal nodes that mention the " + kind + " \"" + name + "\". " +
-      "Write ONE or two short sentences (under 35 words) telling them what stands out about " + name + ": " +
-      "where it comes up, with whom, how they tend to feel. Never mention dates, days, times, counts or how often. " +
-      "Speak to them as \"you\". Only use what is in the nodes; never guess. " +
-      'Answer with JSON only: {"summary":"..."}\n\n' + texts.map((t, i) => "Node " + (i + 1) + ": " + t).join("\n");
-    const v = await sample.json(ask, { modelTier: "quick" });
-    return v && typeof v.summary === "string" ? v.summary.slice(0, 300) : null;
-  } catch (e) {
-    console.warn("Observer could not ask Claude:", e && e.code);
-    return null;
-  }
-};
 </script>
 <!-- Everything below is Rust, compiled to WebAssembly (crates/observer-web). -->
 <script type="module">import init from './observer_web.js'; init();</script>

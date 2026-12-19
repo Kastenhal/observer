@@ -10,33 +10,41 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
+    /// Where you were ("At Mum's.").
     Where,
-    Doing,
-    Feeling,
-    Thinking,
+    /// What happened or what you did ("Called Mum."). Body states like tired or sick go here.
+    #[serde(alias = "doing")]
+    Did,
+    /// An emotion you named or clearly showed ("Felt guilty about not visiting.").
+    #[serde(alias = "feeling")]
+    Felt,
+    /// An opinion, idea, worry or question ("Maybe I should move closer.").
+    #[serde(alias = "thinking")]
+    Thought,
+    /// Something you mean to do later ("Visit her Sunday.").
     Todo,
 }
 
 impl Kind {
     /// The order groups show in an open note.
-    pub const ORDER: [Kind; 5] = [Kind::Where, Kind::Doing, Kind::Feeling, Kind::Thinking, Kind::Todo];
+    pub const ORDER: [Kind; 5] = [Kind::Where, Kind::Did, Kind::Felt, Kind::Thought, Kind::Todo];
 
     pub fn heading(self) -> &'static str {
         match self {
             Kind::Where => "Where",
-            Kind::Doing => "Doing",
-            Kind::Feeling => "Feeling",
-            Kind::Thinking => "Thinking",
-            Kind::Todo => "To-dos",
+            Kind::Did => "Did",
+            Kind::Felt => "Felt",
+            Kind::Thought => "Thought",
+            Kind::Todo => "To-do",
         }
     }
 
     pub fn parse(s: &str) -> Option<Kind> {
         Some(match s.trim().to_lowercase().as_str() {
             "where" | "place" | "places" => Kind::Where,
-            "doing" | "did" | "activity" => Kind::Doing,
-            "feeling" | "feelings" | "mood" => Kind::Feeling,
-            "thinking" | "thought" | "thoughts" | "idea" | "ideas" => Kind::Thinking,
+            "doing" | "did" | "activity" => Kind::Did,
+            "felt" | "feeling" | "feelings" | "mood" => Kind::Felt,
+            "thinking" | "thought" | "thoughts" | "idea" | "ideas" => Kind::Thought,
             "todo" | "to-do" | "todos" | "to-dos" | "task" | "tasks" => Kind::Todo,
             _ => return None,
         })
@@ -57,11 +65,18 @@ const TODO: &[&str] = &[
     "gotta", "should call", "should buy", "should book", "should email", "pick up", "call ", "buy ", "book ", "email ",
     "text ", "pay ", "schedule ", "tomorrow i", "later i",
 ];
+/// Emotion words: "Felt" needs one of these (or a clear emotional statement). Tired, sick, sore,
+/// exhausted are body states and count as Did.
+pub const EMOTIONS: &[&str] = &[
+    "happy", "sad", "stressed", "anxious", "excited", "angry", "mad", "frustrated", "grateful", "lonely", "calm",
+    "upset", "glad", "proud", "bored", "nervous", "overwhelmed", "relieved", "annoyed", "scared", "afraid",
+    "hopeful", "content", "miserable", "guilty", "ashamed", "embarrassed", "jealous", "hurt", "heartbroken",
+    "joyful", "thrilled", "furious", "disappointed", "lighter", "peaceful", "insecure", "safe", "loved",
+    "grumpy", "moody", "down", "low", "elated", "homesick", "nostalgic", "touched", "moved", "thankful", "sorry",
+];
 const FEELING: &[&str] = &[
-    "feel", "felt", "tired", "happy", "sad", "stressed", "anxious", "excited", "angry", "mad ", "frustrated", "grateful",
-    "lonely", "worried", "calm", "exhausted", "awful", "upset", "glad", "proud", "bored", "nervous", "overwhelmed",
-    "relieved", "annoyed", "scared", "hopeful", "content", "miserable", "love ", "loved", "hate ", "great day", "bad day",
-    "rough day", "good day", "mood",
+    "i'm so happy", "made me happy", "made me sad", "broke my heart", "i love ", "i hate ", "i miss ", "i'm proud",
+    "can't stop smiling", "cried", "crying",
 ];
 const WHERE: &[&str] = &[
     "went to", "go to ", "drove to", "walked to", "flew to", "got to", "arrived", "at home", "at work", "at the ",
@@ -69,7 +84,8 @@ const WHERE: &[&str] = &[
 ];
 const THINKING: &[&str] = &[
     "think", "thought", "wonder", "maybe", "idea", "realized", "realised", "wish", "hope ", "what if", "i guess",
-    "curious", "plan to", "planning", "figure out", "should i", "not sure", "considering", "dream",
+    "curious", "plan to", "planning", "figure out", "should i", "not sure", "considering", "dream", "worried",
+    "worry", "worries", "i believe", "i bet", "probably", "perhaps",
 ];
 
 fn has(s: &str, words: &[&str]) -> bool {
@@ -78,17 +94,22 @@ fn has(s: &str, words: &[&str]) -> bool {
 
 /// Which kind a sentence is, by simple keyword rules. Anything else counts as something you did.
 pub fn classify(sentence: &str) -> Kind {
-    let s = format!(" {} ", sentence.to_lowercase());
-    if has(&s, TODO) {
+    let s = format!(" {} ", sentence.to_lowercase().replace('\u{2019}', "'"));
+    let words: Vec<&str> = s.split(|c: char| !(c.is_alphanumeric() || c == '\'')).filter(|w| !w.is_empty()).collect();
+    let emotion = words.iter().any(|w| EMOTIONS.contains(w)) || has(&s, FEELING);
+    let wondering = s.trim_end().ends_with('?') || s.starts_with(" maybe ") || s.starts_with(" what if ") || s.starts_with(" perhaps ");
+    if wondering {
+        Kind::Thought
+    } else if has(&s, TODO) || s.starts_with(" i should ") || s.starts_with(" remind me ") || s.starts_with(" i want to ") {
         Kind::Todo
-    } else if has(&s, FEELING) {
-        Kind::Feeling
-    } else if has(&s, WHERE) {
-        Kind::Where
+    } else if emotion {
+        Kind::Felt
     } else if has(&s, THINKING) {
-        Kind::Thinking
+        Kind::Thought
+    } else if ["at ", "in ", "back at ", "still at ", "home "].iter().any(|p| s.starts_with(&format!(" {p}"))) || (has(&s, WHERE) && words.len() <= 8) {
+        Kind::Where
     } else {
-        Kind::Doing
+        Kind::Did
     }
 }
 
@@ -151,7 +172,7 @@ mod tests {
              I think I should start a photo journal. Need to call mom about Sunday",
         );
         let kinds: Vec<Kind> = items.iter().map(|i| i.kind).collect();
-        assert_eq!(kinds, vec![Kind::Where, Kind::Doing, Kind::Feeling, Kind::Thinking, Kind::Todo]);
+        assert_eq!(kinds, vec![Kind::Where, Kind::Did, Kind::Felt, Kind::Thought, Kind::Todo]);
         assert_eq!(items[1].text, "Swam for an hour!");
     }
 
@@ -170,7 +191,18 @@ mod tests {
         ];
         let items = from_claude(&raw).unwrap();
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].kind, Kind::Feeling);
+        assert_eq!(items[0].kind, Kind::Felt);
         assert!(from_claude(&[]).is_none());
+    }
+
+    #[test]
+    fn felt_needs_an_emotion_and_tired_is_did() {
+        assert_eq!(classify("So tired after work."), Kind::Did);
+        assert_eq!(classify("My legs felt heavy."), Kind::Did);
+        assert_eq!(classify("I felt guilty because I have not visited her."), Kind::Felt);
+        assert_eq!(classify("Maybe I should move closer."), Kind::Thought);
+        assert_eq!(classify("Visit her Sunday, I should."), Kind::Did);
+        assert_eq!(classify("I should visit mum this weekend."), Kind::Todo);
+        assert_eq!(classify("At Mum's."), Kind::Where);
     }
 }

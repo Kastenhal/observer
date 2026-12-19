@@ -9,8 +9,8 @@ glue = (d / 'observer_web.js').read_text()
 glue = re.sub(r'^export function ', 'function ', glue, flags=re.M)
 glue = re.sub(r'^export \{[^}]*\};?\s*$', '', glue, flags=re.M)
 wasm = base64.b64encode((d / 'observer_web_bg.wasm').read_bytes()).decode()
-search = ('<meta name="claude:search" content="A blank canvas for jotting notes. Press and hold anywhere to open a '
-          'six-slot hexagon wheel, flick up to drop a note as a small dot, tap a dot to write in it. A radial menu '
+search = ('<meta name="claude:search" content="A blank canvas for loose thoughts. Press and hold anywhere to open a '
+          'six-slot hexagon wheel: new node, spaces, find, undo. Observer links ideas by the people, places and things they mention. A radial menu '
           'prototype for a note-taking app, built in Rust and WebAssembly.">')
 html = html.replace('<title>Observer</title>', '<title>Observer prototype</title>\n' + search)
 html = html.replace('<link rel="stylesheet" href="style.css">', '<style>\n' + css + '\n</style>')

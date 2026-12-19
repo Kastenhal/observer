@@ -19,7 +19,7 @@ console_error_panic_hook = "0.1"
 [dependencies.web-sys]
 version = "0.3"
 features = [
-  "Window", "Document", "Element", "HtmlElement", "HtmlTextAreaElement", "HtmlButtonElement", "HtmlInputElement",
+  "Window", "Document", "Element", "HtmlElement", "HtmlTextAreaElement", "HtmlButtonElement", "HtmlSelectElement", "HtmlInputElement",
   "Node", "NodeList", "DomTokenList", "CssStyleDeclaration", "DomRect", "DomStringMap",
   "Event", "EventTarget", "PointerEvent", "MouseEvent", "KeyboardEvent", "WheelEvent", "FocusEvent",
   "AddEventListenerOptions", "EventListenerOptions", "FocusOptions",
