@@ -502,7 +502,7 @@ impl Wheel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::slots::{canvas_slots, Feature, Slots};
+    use crate::slots::{main_slots, Feature, Slots};
     use crate::FEEL;
 
     const C: Pt = Pt { x: 200.0, y: 400.0 };
@@ -513,9 +513,9 @@ mod tests {
         w
     }
     fn canvas() -> WheelDef {
-        // slot 4 emptied: these tests need an empty slot
-        let mut s = canvas_slots();
-        s.clear("4").unwrap();
+        // The real main wheel, with slot 4 (Find) emptied: these tests need an empty slot.
+        let mut s = main_slots(&[("Life".into(), "sun".into())], false, false);
+        s.0[3] = None;
         build_wheel(&s, "", None).0
     }
     fn ran(fx: &[Effect]) -> Option<Action> {
@@ -605,7 +605,7 @@ mod tests {
     #[test]
     fn groups_chain_and_back_returns() {
         let mut s = Slots::default();
-        s.set("2.1", Feature::Action { name: "Inside".into(), icon: "Page".into(), action: Action::NewNote, now: false })
+        s.set("2.1", Feature::Action { name: "Inside".into(), icon: "plus".into(), action: Action::NewNote, now: false })
             .unwrap();
         let (def, _) = build_wheel(&s, "", None);
         let mut w = wheel();

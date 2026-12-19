@@ -19,35 +19,17 @@ use crate::geom::opposite;
 /// What an action does. The browser side decides how; the logic only names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// A new note where the hold started.
+    /// A new node where the hold started.
     NewNote,
-    /// Give the pressed note this icon (a Lucide name), or take it off if it already has it.
-    SetIcon(&'static str),
-    /// Move the pressed note to the trash (kept, and undoable).
+    /// Move the pressed node to the trash (kept, and undoable).
     TrashNote,
     Undo,
     Redo,
-    /// An empty group where the hold started (inside the group you held in, if any).
-    NewGroup,
-    /// Take away the group you held in. Its notes stay.
-    TrashGroup,
     /// Open the history list.
     History,
     Find,
-    /// Switch how the canvas lays notes out.
-    SetView(ViewMode),
-    /// Copy one part of the pressed node to the clipboard (copy.rs).
-    Copy(crate::copy::Part),
-    /// Settings: how nodes look as stars.
-    /// Open your profile.
-    Profile,
-    /// Pin or unpin the pressed node: gravity leaves it where it is.
+    /// Pin or unpin the pressed node: the layout never moves it.
     Pin,
-    /// Move this node: the next drag carries it, and it stays where you let go (pinned).
-    MoveNote,
-    /// Fill the space with sample nodes to try gravity (one Undo clears them).
-    Samples,
-    Jots,
     /// Dec 18 workshop: switch to space n (0-based, as listed).
     Space(u8),
     /// Make a new, empty space (name it, pick its icon).
@@ -74,15 +56,6 @@ pub enum Action {
     AspectRemove,
     /// What kind it is: 0 Person, 1 Place, 2 Activity, 3 Thing, 4 Topic.
     AspectKind(u8),
-}
-
-/// How the canvas lays notes out (Markus, Dec 15).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ViewMode {
-    /// Notes stay where you put them.
-    Free,
-    /// Notes sit in their day, inside months and years (days.rs).
-    Days,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -201,88 +174,10 @@ impl Slots {
         at.0[*last] = Some(feature);
         Ok(())
     }
-
-    /// Empties the slot at a path.
-    pub fn clear(&mut self, path: &str) -> Result<(), String> {
-        let parts = parse_path(path)?;
-        let (last, walk) = parts.split_last().unwrap();
-        let mut at = self;
-        for &n in walk {
-            at = match &mut at.0[n] {
-                Some(Feature::Group { slots, .. }) => slots,
-                _ => return Ok(()),
-            };
-        }
-        at.0[*last] = None;
-        Ok(())
-    }
 }
 
 fn act(name: &str, icon: &str, action: Action) -> Feature {
     Feature::Action { name: name.into(), icon: icon.into(), action, now: false }
-}
-
-/// The same slots on every wheel where they fit (Markus: slot numbers never change meaning):
-/// 1 New note, 2 Redo, 6 Undo (3 and 5 empty). Slot 4 (down) is History on the canvas and
-/// Trash on a note or a group.
-fn common() -> Slots {
-    let mut s = Slots::default();
-    s.set("1", Feature::Action { name: "New node".into(), icon: "New page".into(), action: Action::NewNote, now: true })
-        .unwrap();
-    // Undo on the left, Redo on the right (Markus, Dec 15). The hexagon has no flat sides, so they
-    // take the upper corners: 6 (upper left) and 2 (upper right).
-    s.set("6", act("Undo", "undo-2", Action::Undo)).unwrap();
-    s.set("2", act("Redo", "redo-2", Action::Redo)).unwrap();
-    // Slot 3 is empty again: groups were removed (Markus, Dec 15). Code kept in research/dropped/groups-rust.
-    // Slot 5 was the View wheel (Free / Days) was removed (Markus, Dec 15: nothing about
-    // days or time for now). Code kept in research/dropped/days-view-rust.
-    s
-}
-
-/// The canvas wheel (press and hold on empty canvas).
-pub fn canvas_slots() -> Slots {
-    let mut s = common();
-    // Find, down (Dec 17: find any node again). History moved into Settings.
-    s.set("4", act("Find", "search", Action::Find)).unwrap();
-    // Slot 3 empty: the View options (Days / Sky) were removed (Markus, Dec 17: only what has core
-    // principles). Code kept in research/dropped/views-and-node-tools-rust.
-    // Settings, lower left: 3 Samples (1 Sample nodes, 3 400 nodes; try-outs). Back is 2.
-    // Stars and Days look were removed (Markus, Dec 16).
-    let mut tries = Slots::default();
-    tries.set("1", act("Sample nodes", "sparkles", Action::Samples)).unwrap();
-    tries.set("3", act("400 nodes", "layers", Action::Jots)).unwrap();
-    let mut settings = Slots::default();
-    settings.set("1", act("History", "history", Action::History)).unwrap();
-    settings.set("3", Feature::Group { name: "Samples".into(), icon: "flask-conical".into(), slots: Box::new(tries) }).unwrap();
-    s.set("5", Feature::Group { name: "Settings".into(), icon: "settings".into(), slots: Box::new(settings) }).unwrap();
-    s
-}
-
-/// A group's wheel (press and hold inside a group's outline). New note and New group land inside it.
-pub fn group_slots() -> Slots {
-    let mut s = common();
-    s.set("4", act("Trash group", "trash-2", Action::TrashGroup)).unwrap();
-    s
-}
-
-/// A note's own wheel (press and hold on a note). Slot 1: Icon, which opens five groups of five icons.
-/// Slot 4 (bottom): Trash node (Markus, Dec 15).
-pub fn note_slots() -> Slots {
-    note_slots_with(|_| true)
-}
-
-/// A node's wheel: 1 Icon, 2 Copy (only the parts this node has), 4 Trash node.
-pub fn note_slots_with(has: impl Fn(crate::copy::Part) -> bool) -> Slots {
-    note_slots_for(has, false)
-}
-
-/// A node's wheel, with 3 = Pin, or Unpin when it's pinned (Markus, Dec 15: gravity).
-pub fn note_slots_for(_has: impl Fn(crate::copy::Part) -> bool, _pinned: bool) -> Slots {
-    // Only Trash (down) for now (Markus, Dec 17): Icon, Copy, Pin and Move had no core principle
-    // and were removed. Nodes are never edited; Trash is how one goes (and it can come back).
-    let mut s = Slots::default();
-    s.set("4", Feature::Action { name: "Trash node".into(), icon: "trash-2".into(), action: Action::TrashNote, now: false }).unwrap();
-    s
 }
 
 /// The main wheel (Dec 18 workshop): 1 New node, 3 Spaces, 4 Find, 6 Undo and history.
@@ -327,12 +222,12 @@ pub fn main_slots(spaces: &[(String, String)], cause_on: bool, samples_on: bool)
     s
 }
 
-/// A node's wheel (Dec 18): 1 Connections, 2 empty, 3 Link, 4 Trash, 5 Pin.
+/// A node's wheel (Dec 18): 1 Connections, 2 empty, 3 Link, 4 Trash, 5 Pin (Unpin when pinned).
 /// No Edit: life nodes are snapshots (world nodes are revised from the open node).
-pub fn moment_slots(world: bool, pinned: bool) -> Slots {
+pub fn moment_slots(pinned: bool) -> Slots {
     let mut s = Slots::default();
     s.set("1", act("Connections", "waypoints", Action::Connections)).unwrap();
-    let _ = world; // slot 2 stays empty: "How does this fit?" removed (Markus, Dec 19)
+    // Slot 2 stays empty: "How does this fit?" was removed (Markus, Dec 19).
     s.set("3", act("Link", "link", Action::Link)).unwrap();
     s.set("4", act("Trash", "trash-2", Action::TrashNote)).unwrap();
     s.set("5", act(if pinned { "Unpin" } else { "Pin" }, if pinned { "pin-off" } else { "pin" }, Action::Pin)).unwrap();
@@ -371,17 +266,7 @@ mod tests {
     }
 
     fn act(name: &str) -> Feature {
-        Feature::Action { name: name.into(), icon: "Page".into(), action: Action::NewNote, now: false }
-    }
-
-    #[test]
-    fn canvas_wheel_has_new_note_up_undo_left_redo_right() {
-        let (w, warn) = build_wheel(&canvas_slots(), "", None);
-        assert!(warn.is_empty());
-        let labels: Vec<&str> = w.cells.iter().map(Cell::label).collect();
-        assert_eq!(labels, vec!["New node", "Redo", "", "Find", "Settings", "Undo"]);
-        let (g, _) = build_wheel(&group_slots(), "Group", None);
-        assert_eq!(g.cells[3].label(), "Trash group");
+        Feature::Action { name: name.into(), icon: "plus".into(), action: Action::NewNote, now: false }
     }
 
     #[test]
@@ -419,9 +304,9 @@ mod tests {
         let (ic, warn) = build_wheel(slots, "", Some(0));
         assert!(warn.is_empty(), "{warn:?}");
         assert_eq!(ic.cells.iter().filter(|c| matches!(c, Cell::Action { .. })).count(), 5);
-        let (n, _) = build_wheel(&moment_slots(false, false), "", None);
+        let (n, _) = build_wheel(&moment_slots(false), "", None);
         assert!(n.cells[1].is_empty(), "slot 2 is empty");
-        let (n, _) = build_wheel(&moment_slots(true, true), "", None);
+        let (n, _) = build_wheel(&moment_slots(true), "", None);
         assert!(n.cells[1].is_empty(), "How does this fit? was removed");
         assert_eq!(n.cells[4].label(), "Unpin");
     }
@@ -433,7 +318,6 @@ mod tests {
         assert!(s.set("1.0", act("x")).is_err());
         assert!(s.set("", act("x")).is_err());
         s.set("3", act("x")).unwrap();
-        s.clear("3").unwrap();
-        assert_eq!(s, Slots::default());
+        assert_eq!(s.0[2].as_ref().map(Feature::name), Some("x"));
     }
 }

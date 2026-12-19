@@ -521,7 +521,52 @@ pub fn segments(text: &str) -> Vec<String> {
 
 /* ---------- the book ---------- */
 
+/// A node saved by the prototype before the workshop build (IndexedDB meta key "notes"). Only read
+/// once, the first time a device opens this build, to bring those nodes into Life.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct OldNote {
+    pub id: String,
+    #[serde(default)]
+    pub text: String,
+    pub created: f64,
+    #[serde(default)]
+    pub found: Vec<Found>,
+    #[serde(default)]
+    pub trashed: Option<f64>,
+}
+
 impl Book {
+    /// A first book: the earlier prototype's nodes (oldest first, trashed and empty ones left out)
+    /// settled into Life, then the samples.
+    pub fn from_old_notes(old: Vec<OldNote>, now: f64) -> Book {
+        let mut b = Book::new();
+        let mut old: Vec<OldNote> = old.into_iter().filter(|n| !n.text.trim().is_empty() && n.trashed.is_none()).collect();
+        old.sort_by(|a, b| a.created.total_cmp(&b.created));
+        for n in old {
+            b.moments.push(Moment {
+                id: n.id.clone(),
+                space: LIFE.into(),
+                created: n.created,
+                text: n.text.trim().to_string(),
+                versions: Vec::new(),
+                x: 0.0,
+                y: 0.0,
+                placed: false,
+                pinned: false,
+                seen: true,
+                recording: false,
+                given: n.found,
+                links: Vec::new(),
+                causes: Vec::new(),
+                from: None,
+                sample: false,
+            });
+            b.settle(&n.id);
+        }
+        b.add_samples(now);
+        b
+    }
+
     pub fn new() -> Self {
         Book { spaces: vec![Space { id: LIFE.into(), name: "Life".into(), icon: "sun".into(), kind: SpaceKind::Life, cause: false, view: None, loose: None }], current: LIFE.into(), ..Default::default() }
     }
@@ -1777,5 +1822,23 @@ mod tests {
         }
         assert_eq!(b.spaces.len(), MAX_SPACES);
         assert_eq!(b.in_space("w0").count(), 0);
+    }
+
+    #[test]
+    fn old_prototype_notes_come_into_life_once() {
+        let json = r#"[
+            {"id":"b","x":5,"y":5,"text":"  Coffee with Anna  ","created":20,"updated":20,"found":[{"name":"Anna","kind":"person"}]},
+            {"id":"a","x":0,"y":0,"text":"Walked to the lake","created":10,"updated":10},
+            {"id":"t","x":0,"y":0,"text":"gone","created":5,"updated":5,"trashed":30},
+            {"id":"e","x":0,"y":0,"text":"   ","created":1,"updated":1}
+        ]"#;
+        let old: Vec<OldNote> = serde_json::from_str(json).unwrap();
+        let b = Book::from_old_notes(old, 1_800_000_000_000.0);
+        let mine: Vec<&Moment> = b.moments.iter().filter(|m| !m.sample).collect();
+        assert_eq!(mine.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["a", "b"], "oldest first, no trash, no empty");
+        assert_eq!(mine[1].text, "Coffee with Anna");
+        assert_eq!(mine[1].given.len(), 1);
+        assert!(mine.iter().all(|m| m.space == LIFE && m.placed && m.seen));
+        assert!(b.has_samples());
     }
 }
