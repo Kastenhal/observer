@@ -19,7 +19,7 @@
 use crate::aspects::{self, AKind, Found};
 use crate::Pt;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 pub const LIFE: &str = "life";
 /// At most this many spaces (the Spaces wheel has five slots besides Back).
@@ -987,22 +987,6 @@ impl Hist {
             }
         }
     }
-}
-
-/// Number of links per kind, for the "How does this fit?" view: shared aspects (key -> count), causes, yours, scenes.
-pub fn fit_summary(links: &[Link]) -> (BTreeMap<String, usize>, usize, usize, usize, usize) {
-    let mut asp: BTreeMap<String, usize> = BTreeMap::new();
-    let (mut from, mut to, mut yours, mut scene) = (0, 0, 0, 0);
-    for l in links {
-        match &l.kind {
-            LinkKind::Aspect(k) => *asp.entry(k.clone()).or_default() += 1,
-            LinkKind::CauseFrom => from += 1,
-            LinkKind::CauseTo => to += 1,
-            LinkKind::Yours => yours += 1,
-            LinkKind::Scene => scene += 1,
-        }
-    }
-    (asp, from, to, yours, scene)
 }
 
 #[cfg(test)]

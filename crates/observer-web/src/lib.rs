@@ -145,8 +145,6 @@ enum Mode {
     Plain,
     /// Every link (Connections on the node wheel).
     Links,
-    /// How does this fit? (worlds): Observer points out the links. Never writes for you.
-    Fit,
 }
 
 /// What is lit on the canvas; everything else fades.
@@ -1097,11 +1095,6 @@ impl App {
                     self.open_moment(&id, Mode::Links);
                 }
             }
-            Action::Fit => {
-                if let Some(id) = ctx.note {
-                    self.open_moment(&id, Mode::Fit);
-                }
-            }
             Action::Link => {
                 let Some(id) = ctx.note else { return };
                 self.close_sheet();
@@ -2049,39 +2042,13 @@ impl App {
                         esc(&space::shown(&a.name))
                     );
                 }
-                // Which links show: the tapped idea's, or all of them (Connections, How does this fit).
+                // Which links show: the tapped idea's, or all of them (Connections).
                 let shown: Vec<&space::Link> = match (self.seg, mode) {
                     (Some(i), _) => links.iter().filter(|l| l.seg == Some(i)).collect(),
-                    (None, Mode::Links) | (None, Mode::Fit) => links.iter().collect(),
+                    (None, Mode::Links) => links.iter().collect(),
                     _ => Vec::new(),
                 };
                 let mut lk = String::new();
-                if mode == Mode::Fit && self.seg.is_none() {
-                    let (asp, from, to, yours, scene) = space::fit_summary(&links);
-                    let mut li = String::new();
-                    let mut asp: Vec<(String, usize)> = asp.into_iter().collect();
-                    asp.sort_by(|a, b| b.1.cmp(&a.1));
-                    for (k, n) in asp {
-                        let (icon, name, c) = self.book.anchor(&m.space, &k).map(|a| (kind_icon(a.kind), space::shown(&a.name), kind_colour(a.kind))).unwrap_or(("tag", space::shown(&k), "var(--mut)"));
-                        li += &format!(r#"<li style="--c:{c}">{}<span>Shares <b>{}</b> with {n} {}</span></li>"#, ico(icon, 15.0), esc(&name), if n == 1 { "node" } else { "nodes" });
-                    }
-                    if from > 0 {
-                        li += &format!(r#"<li>{}<span>Follows from {from}</span></li>"#, ico("chevron-left", 15.0));
-                    }
-                    if to > 0 {
-                        li += &format!(r#"<li>{}<span>Leads to {to}</span></li>"#, ico("chevron-right", 15.0));
-                    }
-                    if yours > 0 {
-                        li += &format!(r#"<li>{}<span>{yours} of your own links</span></li>"#, ico("link", 15.0));
-                    }
-                    if scene > 0 {
-                        li += &format!(r#"<li>{}<span>Came from your day</span></li>"#, ico("sun", 15.0));
-                    }
-                    if li.is_empty() {
-                        li = format!(r#"<li>{}<span>No links yet</span></li>"#, ico("circle-dashed", 15.0));
-                    }
-                    lk += &format!(r#"<section class="obs fit"><h3>{} How this fits</h3><ul class="reasons">{li}</ul></section>"#, ico("puzzle", 14.0));
-                }
                 if !shown.is_empty() {
                     let mut rows = String::new();
                     for l in &shown {

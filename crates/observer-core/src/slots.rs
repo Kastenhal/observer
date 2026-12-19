@@ -60,8 +60,6 @@ pub enum Action {
     ToggleSamples,
     /// Light up everything the pressed node links to.
     Connections,
-    /// "How does this fit?": Observer points out the links (worlds only). Never writes for you.
-    Fit,
     /// Draw a missed link yourself: tap the other node next.
     Link,
 }
@@ -316,14 +314,12 @@ pub fn main_slots(spaces: &[(String, String)], cause_on: bool, samples_on: bool)
     s
 }
 
-/// A node's wheel (Dec 18): 1 Connections, 2 How does this fit (worlds only), 3 Link, 4 Trash, 5 Pin.
+/// A node's wheel (Dec 18): 1 Connections, 2 empty, 3 Link, 4 Trash, 5 Pin.
 /// No Edit: life nodes are snapshots (world nodes are revised from the open node).
 pub fn moment_slots(world: bool, pinned: bool) -> Slots {
     let mut s = Slots::default();
     s.set("1", act("Connections", "waypoints", Action::Connections)).unwrap();
-    if world {
-        s.set("2", act("How does this fit?", "puzzle", Action::Fit)).unwrap();
-    }
+    let _ = world; // slot 2 stays empty: "How does this fit?" removed (Markus, Dec 19)
     s.set("3", act("Link", "link", Action::Link)).unwrap();
     s.set("4", act("Trash", "trash-2", Action::TrashNote)).unwrap();
     s.set("5", act(if pinned { "Unpin" } else { "Pin" }, if pinned { "pin-off" } else { "pin" }, Action::Pin)).unwrap();
@@ -384,9 +380,9 @@ mod tests {
         assert!(warn.is_empty(), "{warn:?}");
         assert_eq!(ic.cells.iter().filter(|c| matches!(c, Cell::Action { .. })).count(), 5);
         let (n, _) = build_wheel(&moment_slots(false, false), "", None);
-        assert!(n.cells[1].is_empty(), "How does this fit is for worlds");
+        assert!(n.cells[1].is_empty(), "slot 2 is empty");
         let (n, _) = build_wheel(&moment_slots(true, true), "", None);
-        assert_eq!(n.cells[1].label(), "How does this fit?");
+        assert!(n.cells[1].is_empty(), "How does this fit? was removed");
         assert_eq!(n.cells[4].label(), "Unpin");
     }
 
