@@ -228,6 +228,40 @@ pub fn says(text: &str, key: &str) -> bool {
     have.windows(need.len()).any(|w| w.iter().zip(&need).all(|(a, b)| a == b))
 }
 
+/// How an aspect's name is shown: capitalised like a name ("mum" -> "Mum",
+/// "the harbour" -> "Harbour", "the Order" stays "The Order").
+pub fn shown(name: &str) -> String {
+    let n = name.trim();
+    let (lead, rest) = match n.split_once(' ') {
+        Some((t, r)) if t.eq_ignore_ascii_case("the") => (r.chars().next().is_some_and(|c| c.is_uppercase()), r),
+        _ => (false, n),
+    };
+    const SMALL: &[&str] = &["of", "and", "the", "in", "on", "at", "to", "a", "an", "for", "de", "van", "von"];
+    let words: Vec<String> = rest
+        .split_whitespace()
+        .enumerate()
+        .map(|(i, w)| {
+            if i > 0 && SMALL.contains(&w) {
+                return w.to_string();
+            }
+            let mut cs = w.chars();
+            cs.next().map(|f| f.to_uppercase().collect::<String>() + cs.as_str()).unwrap_or_default()
+        })
+        .collect();
+    let body = words.join(" ");
+    if lead { format!("The {body}") } else { body }
+}
+
+/// An idea reads as a sentence: it ends with a full stop unless it already ends with one.
+fn punctuate(s: String) -> String {
+    let t = s.trim_end_matches([',', ';', ':', '-', ' ']).to_string();
+    match t.chars().last() {
+        None => t,
+        Some(c) if matches!(c, '.' | '!' | '?' | '\u{2026}' | '"' | '\u{201d}' | ')') => t,
+        Some(_) => t + ".",
+    }
+}
+
 /* ---------- splitting a ramble into ideas ----------
 How people talk when they jot (research, Dec 18): a new idea is flagged by a cue
 phrase ("anyway", "oh and", "another thing", "by the way"), a time shift
@@ -386,7 +420,7 @@ pub fn segments(text: &str) -> Vec<String> {
         }
         out.push(idea);
     }
-    out
+    out.into_iter().map(punctuate).collect()
 }
 
 /* ---------- the book ---------- */
@@ -451,7 +485,7 @@ impl Book {
             let mut placed = false;
             for s in segs.iter_mut() {
                 if says(&s.text, &key) {
-                    add(s, Asp { key: key.clone(), name: f.name.clone(), kind: f.kind });
+                    add(s, Asp { key: key.clone(), name: shown(&f.name), kind: f.kind });
                     placed = true;
                 }
             }
@@ -461,7 +495,7 @@ impl Book {
             // Aspects this space already knows, wherever the words say them.
             for a in &known {
                 if says(&s.text, &a.key) {
-                    add(s, Asp { key: a.key.clone(), name: a.name.clone(), kind: a.kind });
+                    add(s, Asp { key: a.key.clone(), name: shown(&a.name), kind: a.kind });
                 }
             }
             // Names and places the device's own rules find.
@@ -475,8 +509,7 @@ impl Book {
                 if !a.name.contains(' ') && first == a.name && !s.text[first.len()..].contains(&a.name) {
                     continue;
                 }
-                let name = a.name.strip_prefix("the ").map(|n| format!("the {n}")).unwrap_or(a.name.clone());
-                add(s, Asp { key, name, kind: a.kind });
+                add(s, Asp { key, name: shown(&a.name), kind: a.kind });
             }
         }
         segs
@@ -1014,8 +1047,12 @@ mod tests {
             assert!(s.iter().all(|i| !i.to_lowercase().starts_with("um ") && !i.ends_with(" and")), "{s:?}");
         }
         let s = segments("um so I went to the harbour with Jonas this morning and it was really calm anyway I need to call mum");
-        assert_eq!(s[0], "I went to the harbour with Jonas this morning and it was really calm");
-        assert_eq!(s[1], "I need to call mum");
+        assert_eq!(s[0], "I went to the harbour with Jonas this morning and it was really calm.");
+        assert_eq!(s[1], "I need to call mum.");
+        assert_eq!(shown("mum"), "Mum");
+        assert_eq!(shown("the harbour"), "Harbour");
+        assert_eq!(shown("the Order"), "The Order");
+        assert_eq!(shown("isle of skye"), "Isle of Skye");
     }
 
     #[test]

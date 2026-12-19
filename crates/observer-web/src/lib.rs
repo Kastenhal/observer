@@ -264,7 +264,7 @@ fn when(ms: f64) -> String {
     let _ = js_sys::Reflect::set(&opts, &"weekday".into(), &"long".into());
     let _ = js_sys::Reflect::set(&opts, &"day".into(), &"numeric".into());
     let _ = js_sys::Reflect::set(&opts, &"month".into(), &"long".into());
-    let _ = js_sys::Reflect::set(&opts, &"hour".into(), &"2-digit".into());
+    let _ = js_sys::Reflect::set(&opts, &"hour".into(), &"numeric".into());
     let _ = js_sys::Reflect::set(&opts, &"minute".into(), &"2-digit".into());
     d.to_locale_string("default", &opts).as_string().unwrap_or_default()
 }
@@ -273,7 +273,7 @@ fn short_when(ms: f64) -> String {
     let d = js_sys::Date::new(&JsValue::from_f64(ms));
     let opts = js_sys::Object::new();
     let _ = js_sys::Reflect::set(&opts, &"weekday".into(), &"short".into());
-    let _ = js_sys::Reflect::set(&opts, &"hour".into(), &"2-digit".into());
+    let _ = js_sys::Reflect::set(&opts, &"hour".into(), &"numeric".into());
     let _ = js_sys::Reflect::set(&opts, &"minute".into(), &"2-digit".into());
     d.to_locale_string("default", &opts).as_string().unwrap_or_default()
 }
@@ -741,7 +741,7 @@ impl App {
                     b
                 }
             };
-            let _ = el.set_attribute("aria-label", &format!("{}: {}", a.kind.label(), a.name));
+            let _ = el.set_attribute("aria-label", &format!("{}: {}", a.kind.label(), space::shown(&a.name)));
             el.set_inner_html(&ico(kind_icon(a.kind), 13.0));
             set_style(&el, "--c", kind_colour(a.kind));
             set_style(&el, "left", &format!("{}px", a.x));
@@ -1927,7 +1927,7 @@ impl App {
         match &l.kind {
             LinkKind::Aspect(key) => {
                 let a = self.book.anchor(space, key);
-                let name = a.map(|a| a.name.clone()).unwrap_or_else(|| key.clone());
+                let name = space::shown(&a.map(|a| a.name.clone()).unwrap_or_else(|| key.clone()));
                 (a.map(|a| kind_icon(a.kind)).unwrap_or("tag").into(), name)
             }
             LinkKind::CauseFrom => ("chevron-left".into(), if l.yours { "Follows from (your words)".into() } else { "Follows from".into() }),
@@ -1981,7 +1981,7 @@ impl App {
                     r#"<div class="grab"></div><header class="sh-top asp" style="--c:{c}"><span class="asp-ic">{ic}</span><h2>{name}</h2>{close}</header><p class="obs-line">{obs}<span>Observer, from your words. {n} nodes.</span></p><ol class="rows">{rows}</ol>"#,
                     c = kind_colour(a.kind),
                     ic = ico(kind_icon(a.kind), 18.0),
-                    name = esc(&a.name),
+                    name = esc(&space::shown(&a.name)),
                     obs = ico("sparkles", 14.0),
                     n = ids.len()
                 )
@@ -2046,7 +2046,7 @@ impl App {
                         if anchored { "" } else { "disabled" },
                         esc(&a.key),
                         ico(kind_icon(a.kind), 14.0),
-                        esc(&a.name)
+                        esc(&space::shown(&a.name))
                     );
                 }
                 // Which links show: the tapped idea's, or all of them (Connections, How does this fit).
@@ -2062,7 +2062,7 @@ impl App {
                     let mut asp: Vec<(String, usize)> = asp.into_iter().collect();
                     asp.sort_by(|a, b| b.1.cmp(&a.1));
                     for (k, n) in asp {
-                        let (icon, name, c) = self.book.anchor(&m.space, &k).map(|a| (kind_icon(a.kind), a.name.clone(), kind_colour(a.kind))).unwrap_or(("tag", k.clone(), "var(--mut)"));
+                        let (icon, name, c) = self.book.anchor(&m.space, &k).map(|a| (kind_icon(a.kind), space::shown(&a.name), kind_colour(a.kind))).unwrap_or(("tag", space::shown(&k), "var(--mut)"));
                         li += &format!(r#"<li style="--c:{c}">{}<span>Shares <b>{}</b> with {n} {}</span></li>"#, ico(icon, 15.0), esc(&name), if n == 1 { "node" } else { "nodes" });
                     }
                     if from > 0 {
