@@ -62,6 +62,8 @@ pub enum Action {
     Connections,
     /// Draw a missed link yourself: tap the other node next.
     Link,
+    /// Redo the layout of this space (pinned and hand-moved things stay).
+    TidyUp,
     /// Aspect wheel (Dec 19): open its sheet.
     AspectOpen,
     /// Give the aspect another name.
@@ -319,6 +321,7 @@ pub fn main_slots(spaces: &[(String, String)], cause_on: bool, samples_on: bool)
     set.set("1", Feature::Group { name: "Space icon".into(), icon: "star".into(), slots: Box::new(icons) }).unwrap();
     set.set("3", act(if cause_on { "Cause links: on" } else { "Cause links: off" }, "git-fork", Action::ToggleCause)).unwrap();
     set.set("5", act(if samples_on { "Remove samples" } else { "Add samples" }, "flask-conical", Action::ToggleSamples)).unwrap();
+    set.set("4", act("Tidy up", "layers", Action::TidyUp)).unwrap();
     h.set("5", Feature::Group { name: "Settings".into(), icon: "settings".into(), slots: Box::new(set) }).unwrap();
     s.set("6", Feature::Group { name: "Undo and history".into(), icon: "history".into(), slots: Box::new(h) }).unwrap();
     s

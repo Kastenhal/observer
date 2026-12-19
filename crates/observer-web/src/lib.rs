@@ -725,6 +725,7 @@ impl App {
             keep
         });
         let anchors: Vec<space::Anchor> = self.book.anchors_in(&here).cloned().collect();
+        let counts: HashMap<String, usize> = self.book.mentions(&here).into_iter().map(|(k, v)| (k, v.len())).collect();
         for a in &anchors {
             let el = match self.an_els.get(&a.key) {
                 Some(e) => e.clone(),
@@ -746,6 +747,9 @@ impl App {
             let _ = el.set_attribute("aria-label", &format!("{}: {}", a.kind.label(), space::shown(&a.name)));
             el.set_inner_html(&ico(kind_icon(a.kind), 13.0));
             set_style(&el, "--c", kind_colour(a.kind));
+            // The more you mention it, the bigger it is drawn (a landmark).
+            let n = counts.get(&a.key).copied().unwrap_or(2);
+            set_style(&el, "--big", &format!("{:.2}", 1.0 + ((n.saturating_sub(2)) as f64 * 0.06).min(0.6)));
             set_style(&el, "left", &format!("{}px", a.x));
             set_style(&el, "top", &format!("{}px", a.y));
         }
@@ -1125,6 +1129,27 @@ impl App {
                 self.draw();
                 self.show_toast(if on { "Pinned" } else { "Unpinned" }, false);
             }
+            Action::TidyUp => {
+                let here = self.book.current.clone();
+                let before = self.book.clone();
+                self.book.tidy_layout(&here);
+                self.step(before, "Tidy up");
+                // One calm glide to the new places (none under Reduce Motion).
+                if !self.reduce_motion {
+                    for el in self.els.values().chain(self.an_els.values()) {
+                        toggle(el, "glide", true);
+                    }
+                    after(760.0, || with_app(|a| {
+                        for el in a.els.values().chain(a.an_els.values()) {
+                            toggle(el, "glide", false);
+                        }
+                        a.draw_lines();
+                    }));
+                }
+                self.draw();
+                self.fit_all(!self.reduce_motion);
+                self.show_toast("Tidied up", true);
+            }
             Action::AspectOpen => {
                 if let Some(k) = ctx.aspect {
                     self.open_sheet(Sheet::Aspect(k));
@@ -1468,6 +1493,7 @@ impl App {
                     if let Some(a) = self.book.anchors.iter_mut().find(|a| a.space == here && a.key == key) {
                         a.x = x;
                         a.y = y;
+                        a.moved = true;
                     }
                     self.an_els.get(&key).cloned()
                 }

@@ -426,3 +426,7 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 /* Moving a node or aspect: it lifts a little under your finger. */
 .mo.moving, .an.moving { z-index: 6; filter: drop-shadow(0 4px 8px rgb(0 0 0 / .22)); transition: none !important; }
 .an.moving { scale: calc(var(--inv, 1) * 1.12); }
+
+/* Landmarks: an aspect grows with how often you mention it (Dec 19). */
+.an::before { scale: var(--big, 1); transition: scale .45s var(--settle); }
+.an.glide, .mo.glide { transition: left .7s var(--settle), top .7s var(--settle), opacity .35s ease, scale .45s var(--settle); }

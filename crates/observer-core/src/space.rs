@@ -50,6 +50,9 @@ pub struct Space {
     /// Where you last looked in this space (x, y, zoom).
     #[serde(default)]
     pub view: Option<(f64, f64, f64)>,
+    /// Where thoughts with no aspect gather (set once).
+    #[serde(default)]
+    pub loose: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -120,6 +123,9 @@ pub struct Anchor {
     pub kind: AKind,
     pub x: f64,
     pub y: f64,
+    /// You moved it by hand: Tidy up leaves it where it is.
+    #[serde(default)]
+    pub moved: bool,
 }
 
 impl Anchor {
@@ -517,7 +523,7 @@ pub fn segments(text: &str) -> Vec<String> {
 
 impl Book {
     pub fn new() -> Self {
-        Book { spaces: vec![Space { id: LIFE.into(), name: "Life".into(), icon: "sun".into(), kind: SpaceKind::Life, cause: false, view: None }], current: LIFE.into(), ..Default::default() }
+        Book { spaces: vec![Space { id: LIFE.into(), name: "Life".into(), icon: "sun".into(), kind: SpaceKind::Life, cause: false, view: None, loose: None }], current: LIFE.into(), ..Default::default() }
     }
 
     pub fn space(&self, id: &str) -> Option<&Space> {
@@ -552,7 +558,7 @@ impl Book {
         }
         let name = name.trim();
         let name = if name.is_empty() { "Untitled" } else { name };
-        self.spaces.push(Space { id: id.clone(), name: name.chars().take(40).collect(), icon: icon.into(), kind: SpaceKind::World, cause: true, view: None });
+        self.spaces.push(Space { id: id.clone(), name: name.chars().take(40).collect(), icon: icon.into(), kind: SpaceKind::World, cause: true, view: None, loose: None });
         Some(id)
     }
 
@@ -681,9 +687,107 @@ impl Book {
         around
     }
 
-    /// Settle a moment once (Dec 18 layout): it sits near the aspect nodes it mentions, or, if it
-    /// mentions none, next to the moment before it (a chain). An aspect mentioned for the second time
-    /// gets its own node first. Pinned moments stay put. Returns where it settled.
+    /* ---------- layout: landmarks, orbits, loose thoughts (Dec 19, first principles) ----------
+    What you need when you look at a space: (1) see what your life or world is made of (the
+    people, places and topics) at a glance, (2) see which of them belong together, (3) find
+    where any thought went, by what it mentions. The Dec 18 layout dropped each aspect wherever
+    its first two moments happened to be, so related aspects ended up far apart, lines crossed,
+    and thoughts with no aspect trailed off in a chain. Now:
+    - LANDMARKS: aspects are placed by what they share. An aspect sits next to the aspects it
+      shares moments with (weighted by how many); one that shares nothing starts a new area.
+      The more you mention it, the bigger it is drawn.
+    - ORBITS: a moment about one aspect circles that aspect; a moment about several sits
+      between them, so it bridges them.
+    - LOOSE THOUGHTS: moments with no aspect gather in one quiet spot below the landmarks,
+      oldest in the middle, instead of trailing off.
+    Still the same rules: each thing settles once and then stays still; zoom never moves
+    anything; pinned or hand-moved things never move. Tidy up (Settings) redoes the layout
+    for a whole space on request, and can be undone. */
+
+    /// Where a new aspect goes: next to the aspects it shares moments with.
+    fn place_anchor(&self, space: &str, key: &str, mentions: &HashMap<String, Vec<String>>, skip: &str) -> Pt {
+        let mine: HashSet<&String> = mentions.get(key).map(|v| v.iter().collect()).unwrap_or_default();
+        let mut pull: Vec<(Pt, f64)> = Vec::new();
+        for b in self.anchors_in(space) {
+            let shared = mentions.get(&b.key).map(|v| v.iter().filter(|i| mine.contains(i)).count()).unwrap_or(0);
+            if shared > 0 {
+                pull.push((b.pos(), shared as f64));
+            }
+        }
+        if !pull.is_empty() {
+            let w: f64 = pull.iter().map(|(_, w)| w).sum();
+            let c = pull.iter().fold(Pt::ZERO, |acc, (p, wt)| acc + *p * (*wt / w));
+            return self.free_spot(space, c, 150.0, skip, 44.0, 170.0);
+        }
+        let all: Vec<Pt> = self.anchors_in(space).map(|a| a.pos()).collect();
+        if all.is_empty() {
+            // The first landmark: where its moments are, or the middle of an empty space.
+            let pts: Vec<Pt> = mine.iter().filter_map(|i| self.get(i)).filter(|o| o.placed && o.id != skip).map(|o| o.pos()).collect();
+            return if pts.is_empty() { Pt::ZERO } else { self.free_spot(space, centroid(&pts), 0.0, skip, 44.0, 170.0) };
+        }
+        // Shares nothing yet: a new area, just outside the others.
+        self.free_spot(space, centroid(&all), 260.0, skip, 44.0, 230.0)
+    }
+
+    /// The one spot where thoughts with no aspect gather (fixed once per space).
+    fn loose_spot(&mut self, space: &str) -> Pt {
+        if let Some((x, y)) = self.space(space).and_then(|s| s.loose) {
+            return Pt::new(x, y);
+        }
+        let all: Vec<Pt> = self.anchors_in(space).map(|a| a.pos()).collect();
+        if all.is_empty() {
+            // No landmarks yet: don't fix the spot until there are some.
+            return Pt::ZERO;
+        }
+        let p = {
+            let c = centroid(&all);
+            let low = all.iter().map(|p| p.y).fold(f64::MIN, f64::max);
+            Pt::new(c.x.round(), (low + 240.0).round())
+        };
+        if let Some(s) = self.space_mut(space) {
+            s.loose = Some((p.x, p.y));
+        }
+        p
+    }
+
+    /// Redo the layout of a whole space on request: landmarks by what they share, moments in
+    /// their orbits, loose thoughts together. Pinned moments and aspects you moved stay put.
+    pub fn tidy_layout(&mut self, space: &str) {
+        let mentions = self.mentions(space);
+        let mut keys: Vec<(String, usize)> = mentions.iter().filter(|(_, v)| v.len() >= ANCHOR_AT).map(|(k, v)| (k.clone(), v.len())).collect();
+        keys.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let old: Vec<Anchor> = self.anchors.iter().filter(|a| a.space == space).cloned().collect();
+        self.anchors.retain(|a| a.space != space || a.moved);
+        for m in self.moments.iter_mut().filter(|m| m.space == space && !m.pinned) {
+            m.placed = false;
+        }
+        if let Some(s) = self.space_mut(space) {
+            s.loose = None;
+        }
+        for (key, _) in keys {
+            if self.anchor(space, &key).is_some() {
+                continue;
+            }
+            let Some(o) = old.iter().find(|a| a.key == key).cloned().or_else(|| {
+                let id = mentions.get(&key)?.first()?;
+                let m = self.get(id)?;
+                self.aspects_of(m).into_iter().find(|a| a.key == key).map(|a| Anchor { space: space.into(), key: a.key, name: a.name, kind: a.kind, x: 0.0, y: 0.0, moved: false })
+            }) else {
+                continue;
+            };
+            let at = self.place_anchor(space, &key, &mentions, "");
+            self.anchors.push(Anchor { x: at.x, y: at.y, moved: false, ..o });
+        }
+        let mut ids: Vec<(f64, String)> = self.in_space(space).filter(|m| !m.placed).map(|m| (m.created, m.id.clone())).collect();
+        ids.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, id) in ids {
+            self.settle(&id);
+        }
+    }
+
+    /// Settle a moment once (Dec 19 layout, see above): in its aspect's orbit, between its
+    /// aspects, or with the loose thoughts. An aspect mentioned for the second time gets its own
+    /// node first. Pinned moments stay put. Returns where it settled.
     pub fn settle(&mut self, id: &str) -> Option<Pt> {
         let m = self.get(id)?.clone();
         let space = m.space.clone();
@@ -694,10 +798,8 @@ impl Book {
             if ids.len() < ANCHOR_AT || self.anchor(&space, &a.key).is_some() {
                 continue;
             }
-            let pts: Vec<Pt> = ids.iter().filter(|i| *i != id).filter_map(|i| self.get(i)).filter(|o| o.placed).map(|o| o.pos()).collect();
-            let near = if pts.is_empty() { m.pos() } else { centroid(&pts) };
-            let at = self.free_spot(&space, near, 60.0, id, 40.0, 120.0);
-            self.anchors.push(Anchor { space: space.clone(), key: a.key.clone(), name: a.name.clone(), kind: a.kind, x: at.x, y: at.y });
+            let at = self.place_anchor(&space, &a.key, &mentions, id);
+            self.anchors.push(Anchor { space: space.clone(), key: a.key.clone(), name: a.name.clone(), kind: a.kind, x: at.x, y: at.y, moved: false });
         }
         if m.pinned {
             if let Some(mm) = self.get_mut(id) {
@@ -706,15 +808,15 @@ impl Book {
             return Some(m.pos());
         }
         let mine: Vec<Pt> = self.aspects_of(&m).iter().filter_map(|a| self.anchor(&space, &a.key)).map(|a| a.pos()).collect();
-        let home = if !mine.is_empty() {
-            self.free_spot(&space, centroid(&mine), 46.0, id, 26.0, 34.0)
-        } else {
-            // A thought with no known aspect: next in the chain after the last one you made.
-            let prev = self.in_space(&space).filter(|o| o.id != id && o.placed && o.created <= m.created).max_by(|a, b| a.created.total_cmp(&b.created));
-            match prev {
-                Some(p) => self.free_spot(&space, p.pos() + Pt::new(40.0, 28.0), 0.0, id, 26.0, 34.0),
-                None if self.in_space(&space).any(|o| o.placed && o.id != id) => self.free_spot(&space, Pt::ZERO, 0.0, id, 26.0, 34.0),
-                None => Pt::ZERO,
+        let home = match mine.len() {
+            // In orbit around its one aspect.
+            1 => self.free_spot(&space, mine[0], 52.0, id, 26.0, 40.0),
+            // Between its aspects: a bridge.
+            n if n > 1 => self.free_spot(&space, centroid(&mine), 0.0, id, 26.0, 40.0),
+            // No aspect: with the other loose thoughts.
+            _ => {
+                let at = self.loose_spot(&space);
+                self.free_spot(&space, at, 0.0, id, 26.0, 60.0)
             }
         };
         let mm = self.get_mut(id)?;
@@ -742,8 +844,9 @@ impl Book {
                 if pts.is_empty() {
                     continue;
                 }
-                let at = self.free_spot(&sp, centroid(&pts), 60.0, "", 40.0, 120.0);
-                self.anchors.push(Anchor { space: sp.clone(), key, name: a.name, kind: a.kind, x: at.x, y: at.y });
+                let mentions = self.mentions(&sp);
+                let at = self.place_anchor(&sp, &key, &mentions, "");
+                self.anchors.push(Anchor { space: sp.clone(), key, name: a.name, kind: a.kind, x: at.x, y: at.y, moved: false });
             }
         }
     }
@@ -1044,7 +1147,7 @@ impl Book {
         let day = 86_400_000.0;
         let hr = 3_600_000.0;
         if self.space("s-sela").is_none() && self.spaces.len() < MAX_SPACES {
-            self.spaces.push(Space { id: "s-sela".into(), name: "Sela".into(), icon: "feather".into(), kind: SpaceKind::World, cause: true, view: None });
+            self.spaces.push(Space { id: "s-sela".into(), name: "Sela".into(), icon: "feather".into(), kind: SpaceKind::World, cause: true, view: None, loose: None });
         }
         let f = |n: &str, k: AKind| Found { name: n.into(), kind: k };
         use AKind::*;
@@ -1124,6 +1227,9 @@ impl Book {
                 format!("s-pulled-{id}-{k}")
             }, created);
         }
+        // Lay the samples out the way a space looks once it has grown.
+        self.tidy_layout(LIFE);
+        self.tidy_layout("s-sela");
     }
 }
 
@@ -1551,6 +1657,23 @@ mod tests {
                 assert!((*p - *q).len() >= 25.0, "{p:?} {q:?}");
             }
         }
+    }
+
+    #[test]
+    fn landmarks_sit_by_what_they_share() {
+        let mut b = book();
+        let d = |b: &Book, x: &str, y: &str| (b.anchor(LIFE, x).unwrap().pos() - b.anchor(LIFE, y).unwrap().pos()).len();
+        // Mum shares moments with Sunday and Jonas, none with Running.
+        assert!(d(&b, "mum", "sunday") < d(&b, "mum", "running"), "related aspects sit together");
+        // Tidy up keeps pinned moments and hand-moved aspects where they are.
+        let pin = b.get("s-l3").unwrap().pos();
+        b.get_mut("s-l3").unwrap().pinned = true;
+        b.anchors.iter_mut().find(|a| a.key == "beach" && a.space == LIFE).unwrap().moved = true;
+        let beach = b.anchor(LIFE, "beach").unwrap().pos();
+        b.tidy_layout(LIFE);
+        assert_eq!(b.get("s-l3").unwrap().pos(), pin);
+        assert_eq!(b.anchor(LIFE, "beach").unwrap().pos(), beach);
+        assert!(b.in_space(LIFE).all(|m| m.placed));
     }
 
     #[test]
