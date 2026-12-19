@@ -1961,22 +1961,51 @@ impl App {
                     return;
                 };
                 let ids = self.book.about(&here, &key);
-                let mut rows = String::new();
-                for id in &ids {
-                    let Some(m) = self.book.get(id) else { continue };
-                    rows += &format!(r#"<li><button type="button" class="row" data-open="{}"><span>{}</span><small>{}</small></button></li>"#, esc(id), esc(&snippet(&m.text, 90)), esc(&short_when(m.created)));
+                let v = self.book.aspect_view(&here, &key);
+                let row = |s: &space::Said| format!(
+                    r#"<li><button type="button" class="row" data-open="{}"><span>{}</span><small>{}</small></button></li>"#,
+                    esc(&s.id), esc(&s.text), esc(&short_when(s.created))
+                );
+                // Catching up
+                let mut up = String::new();
+                if !v.lately.is_empty() {
+                    up += &format!(r#"<p class="lately"><b>Lately</b><span>{}</span></p>"#, esc(&space::lately_line(&v.lately)));
+                }
+                if !v.loops.is_empty() {
+                    up += &format!(r#"<h4>{} Open loops</h4><ol class="rows">{}</ol>"#, ico("circle-dashed", 13.0), v.loops.iter().map(row).collect::<String>());
+                }
+                // Remembering
+                let who = match a.kind { AKind::Person => "Who they are to you", AKind::Place => "What this place is to you", _ => "What it is to you" };
+                let facts = if v.facts.is_empty() {
+                    r#"<p class="quiet">Nothing yet. Observer only keeps what you say about it.</p>"#.to_string()
+                } else {
+                    format!(r#"<ul class="facts">{}</ul>"#, v.facts.iter().map(|f| format!(r#"<li><button type="button" data-open="{}">{}</button></li>"#, esc(&f.id), esc(&f.text))).collect::<String>())
+                };
+                let mut threads = String::new();
+                for t in &v.threads {
+                    threads += &format!(
+                        r#"<details class="thread"><summary><span>{}</span><b>{}</b>{}</summary><ol class="rows">{}</ol></details>"#,
+                        esc(&t.label), t.said.len(), ico("chevron-right", 14.0), t.said.iter().map(row).collect::<String>()
+                    );
+                }
+                if !v.once.is_empty() {
+                    threads += &format!(
+                        r#"<details class="thread once"><summary><span>Mentioned once</span><b>{}</b>{}</summary><ol class="rows">{}</ol></details>"#,
+                        v.once.len(), ico("chevron-right", 14.0), v.once.iter().map(row).collect::<String>()
+                    );
                 }
                 focus.ids = ids.iter().cloned().collect();
                 focus.keys.insert(key.clone());
                 focus.from = Some(Target::Aspect(key.clone()));
                 focus.fibres = ids.iter().map(|i| (i.clone(), "fa", kind_colour(a.kind).to_string())).collect();
                 format!(
-                    r#"<div class="grab"></div><header class="sh-top asp" style="--c:{c}"><span class="asp-ic">{ic}</span><h2>{name}</h2>{close}</header><p class="obs-line">{obs}<span>Observer, from your words. {n} nodes.</span></p><ol class="rows">{rows}</ol>"#,
+                    r#"<div class="grab"></div><header class="sh-top asp" style="--c:{c}"><span class="asp-ic">{ic}</span><h2>{name}</h2>{close}</header><section class="half up"><h3>{obs} Catching up</h3>{up}</section><section class="half mem"><h3>Remembering</h3><h4>{who}</h4>{facts}<h4>Threads</h4>{threads}</section><p class="obs-line">{obs}<span>Observer, from your words. {n} {nodes}. Tap any line to see what you said.</span></p>"#,
                     c = kind_colour(a.kind),
                     ic = ico(kind_icon(a.kind), 18.0),
                     name = esc(&space::shown(&a.name)),
                     obs = ico("sparkles", 14.0),
-                    n = ids.len()
+                    n = v.moments,
+                    nodes = if v.moments == 1 { "node" } else { "nodes" }
                 )
             }
             Sheet::Moment { id, mode } => {

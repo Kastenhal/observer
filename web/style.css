@@ -388,3 +388,27 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
   .w-ideas i { animation: none; }
   .w-bar button, .ib, .chip, .pill, .n-done, .row, .lrow { transition: none; }
 }
+
+/* ---------- aspect sheet: catching up + remembering (Dec 19) ---------- */
+.half { margin: 4px 0 14px; }
+.half h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font: 600 13px var(--sans); letter-spacing: .02em; color: var(--mut); }
+.half.up h3 { color: var(--obs-ink, var(--obs)); }
+.half h4 { display: flex; align-items: center; gap: 6px; margin: 12px 0 4px; font: 600 12px var(--sans); color: var(--mut); }
+.lately { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 10px 12px; border-radius: 14px; background: var(--obs-bg); color: var(--obs-ink, var(--obs)); }
+.lately b { font: 600 11px var(--sans); text-transform: uppercase; letter-spacing: .06em; opacity: .8; }
+.lately span { font-size: 17px; line-height: 1.35; }
+.facts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.facts button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 16px; padding: 7px 12px; min-height: 36px; font: 15px/1.3 var(--sans); text-align: left; cursor: pointer; transition: scale .16s var(--settle); }
+.facts button:active { scale: .96; }
+.quiet { margin: 0; color: var(--mut); font-size: 14px; }
+.thread { border-bottom: 1px solid var(--line); }
+.thread summary { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; list-style: none; font-size: 16px; color: var(--ink); }
+.thread summary::-webkit-details-marker { display: none; }
+.thread summary span { flex: 1; }
+.thread summary b { font: 600 13px var(--sans); color: var(--mut); background: var(--line); border-radius: 10px; padding: 1px 8px; }
+.thread summary svg { color: var(--mut); transition: rotate .2s var(--settle); }
+.thread[open] summary svg { rotate: 90deg; }
+.thread.once summary span { color: var(--mut); }
+.thread .rows { padding-left: 8px; }
+.thread .row:last-child { border-bottom: 0; }
+@media (prefers-reduced-motion: reduce) { .thread summary svg, .facts button { transition: none; } }

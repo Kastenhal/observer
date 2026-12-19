@@ -902,10 +902,13 @@ impl Book {
             ("s-l7", 3.0 * day + 8.0 * hr, "Jonas got the job! We are celebrating at the harbour on Friday.", vec![f("Jonas", Person), f("harbour", Place), f("job", Thing)], false),
             ("s-l8", 3.0 * day + 12.5 * hr, "Sketching at lunch again. I feel lighter when I draw, and then I want to run.", vec![f("sketching", Activity), f("run", Activity)], false),
             ("s-l9", 3.0 * day + 13.0 * hr, "I should visit mum this weekend and bring Jonas.", vec![f("mum", Person), f("Jonas", Person)], false),
+            ("s-l10", 3.0 * day + 19.0 * hr, "Mum loves her garden. She showed me every tomato plant on a video call.", vec![f("mum", Person), f("garden", Place)], false),
+            ("s-l11", 4.0 * day + 9.0 * hr, "Mum's knee is sore again, so Sunday lunch moves to her place.", vec![f("mum", Person), f("Sunday", Thing)], true),
+            ("s-l12", 4.0 * day + 9.5 * hr, "Remind me to bring mum the seeds on Sunday.", vec![f("mum", Person), f("Sunday", Thing)], false),
         ];
         let mut n = 0;
         for (id, at, text, given, rec) in life {
-            let created = (start + at).min(now - 60_000.0 * (10 - n) as f64);
+            let created = (start - 2.0 * day + at).min(now - 60_000.0 * (20 - n) as f64);
             n += 1;
             self.moments.push(Moment {
                 id: id.into(),
@@ -989,9 +992,246 @@ impl Hist {
     }
 }
 
+/* ---------- what an aspect sheet shows (Markus approved Dec 19) ----------
+Two halves. Catching up: a quiet "Lately" line and open loops (to-dos that
+mention it). Remembering: what you have said it is ("loves her garden"), and
+threads, where repeated mentions fold into one line with a count. Device rules
+until the on-device model takes over. Never judges or guesses: every line comes
+from your own words and opens the moment it came from. */
+
+/// One idea of yours that mentions an aspect.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub id: String,
+    pub created: f64,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thread {
+    pub label: String,
+    pub said: Vec<Said>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AspectView {
+    /// Up to three short topics, newest first (Observer's words).
+    pub lately: Vec<String>,
+    pub loops: Vec<Said>,
+    /// What you said it is, e.g. "Loves her garden." (from your words, tidied).
+    pub facts: Vec<Said>,
+    pub threads: Vec<Thread>,
+    /// Ideas mentioned only once, not in a thread.
+    pub once: Vec<Said>,
+    pub moments: usize,
+}
+
+const LOOP_CUES: &[&str] = &[
+    "i need to", "i have to", "i should", "i want to", "i must", "i'll", "i will", "remind me", "don't forget",
+    "dont forget", "need to", "have to", "gotta", "to do", "todo", "remember to",
+];
+const FACT_VERBS: &[&str] = &[
+    "is", "was", "loves", "love", "likes", "hates", "has", "had", "lives", "works", "makes", "got", "gets", "plays",
+    "prefers", "misses", "knows", "always", "never", "can't", "doesn't", "isn't", "studies", "collects", "keeps",
+    "holds", "burns", "lands",
+];
+/// Words too common to name a thread.
+const PLAIN_WORDS: &[&str] = &[
+    "about", "after", "again", "also", "always", "another", "back", "because", "been", "before", "being", "bring",
+    "called", "came", "come", "could", "didn", "does", "doing", "done", "down", "each", "even", "every", "felt",
+    "first", "from", "gets", "give", "going", "gone", "good", "great", "have", "having", "here", "into", "just",
+    "keep", "know", "last", "later", "like", "little", "long", "look", "made", "make", "many", "maybe", "more",
+    "most", "much", "must", "need", "never", "next", "nothing", "once", "only", "other", "over", "really", "said",
+    "same", "should", "show", "showed", "since", "some", "something", "still", "such", "sure", "take", "tell",
+    "than", "that", "their", "them", "then", "there", "these", "they", "thing", "things", "think", "thinking",
+    "this", "those", "though", "through", "time", "today", "told", "took", "very", "want", "wanted", "well",
+    "went", "were", "what", "when", "where", "which", "while", "will", "with", "without", "would", "your",
+    "yours", "asked", "visit", "visited", "moves", "move", "loves", "likes", "makes", "knows", "remind", "call",
+    "weeks", "week", "days", "years", "year", "night", "morning", "both", "neither", "first", "every",
+];
+
+fn content_words(text: &str, skip: &str) -> Vec<String> {
+    let skip_words: Vec<&str> = skip.split_whitespace().collect();
+    let mut out: Vec<String> = Vec::new();
+    for raw in text.split(|c: char| !(c.is_alphanumeric() || c == '\'')) {
+        let w = singular(&raw.to_lowercase().replace("'s", ""));
+        if w.chars().count() < 4 || PLAIN_WORDS.contains(&w.as_str()) || skip_words.contains(&w.as_str()) || out.contains(&w) {
+            continue;
+        }
+        out.push(w);
+    }
+    out
+}
+
+/// "Mum loves her garden." -> "Loves her garden." Also "Jonas ... He is nervous about the job."
+fn fact_from(text: &str, key: &str, person: bool) -> Option<String> {
+    let toks: Vec<&str> = text.split_whitespace().collect();
+    let low: Vec<String> = toks.iter().map(|t| plain(t)).collect();
+    let key_words: Vec<&str> = key.split_whitespace().collect();
+    let n = key_words.len();
+    let mut start = None;
+    for i in 0..low.len() {
+        let here = i + n <= low.len() && low[i..i + n].iter().map(|w| singular(w)).zip(&key_words).all(|(a, b)| a == *b);
+        if here && low.get(i + n).is_some_and(|v| FACT_VERBS.contains(&v.as_str())) {
+            start = Some(i + n);
+            break;
+        }
+        let sentence_start = i == 0 || toks[i - 1].ends_with(['.', '!', '?']);
+        if person && i > 0 && sentence_start && matches!(low[i].as_str(), "he" | "she" | "they") && low.get(i + 1).is_some_and(|v| FACT_VERBS.contains(&v.as_str())) {
+            start = Some(i + 1);
+            break;
+        }
+    }
+    let s = start?;
+    let mut end = s;
+    while end < toks.len() {
+        end += 1;
+        if toks[end - 1].ends_with(['.', '!', '?', ';', ',']) {
+            break;
+        }
+    }
+    let words: Vec<&str> = toks[s..end].to_vec();
+    if words.len() < 2 {
+        return None;
+    }
+    let t = tidy(&words);
+    (!t.is_empty()).then(|| punctuate(t))
+}
+
+/// A word as it reads in a sentence: capitalised only where you wrote it that way mid-sentence ("Sunday").
+fn natural(label: &str, text: &str) -> String {
+    let l = label.to_lowercase();
+    let proper = text.split_whitespace().enumerate().any(|(i, w)| {
+        let c = w.trim_matches(|c: char| !c.is_alphanumeric()).replace("'s", "");
+        i > 0 && c.to_lowercase() == l && c.chars().next().is_some_and(|f| f.is_uppercase())
+    });
+    if proper { label.to_string() } else { l }
+}
+
+/// "Lately: Sunday, the garden." as one quiet sentence.
+pub fn lately_line(items: &[String]) -> String {
+    let joined = items.join(", ");
+    let mut cs = joined.chars();
+    let s = cs.next().map(|f| f.to_uppercase().collect::<String>() + cs.as_str()).unwrap_or_default();
+    if s.is_empty() { s } else { s + "." }
+}
+
+impl Book {
+    pub fn aspect_view(&self, space: &str, key: &str) -> AspectView {
+        let mut said: Vec<Said> = Vec::new();
+        let mut moments = 0;
+        let kind = self.anchor(space, key).map(|a| a.kind);
+        for m in self.in_space(space) {
+            let mut hit = false;
+            for s in self.segs(m) {
+                if s.aspects.iter().any(|a| a.key == key) {
+                    said.push(Said { id: m.id.clone(), created: m.created, text: s.text });
+                    hit = true;
+                }
+            }
+            moments += hit as usize;
+        }
+        said.sort_by(|a, b| b.created.total_cmp(&a.created));
+        let person = kind == Some(AKind::Person);
+        let mut v = AspectView { moments, ..Default::default() };
+        for s in &said {
+            let low = format!(" {} ", s.text.to_lowercase().replace('\u{2019}', "'"));
+            if LOOP_CUES.iter().any(|c| low.contains(&format!(" {c} "))) {
+                v.loops.push(s.clone());
+            } else if let Some(f) = fact_from(&s.text, key, person) {
+                if !v.facts.iter().any(|x| x.text == f) {
+                    v.facts.push(Said { text: f, ..s.clone() });
+                }
+            }
+        }
+        // Threads: other aspects first, then shared words, each idea in one thread.
+        let mut topics: Vec<Vec<(String, String)>> = Vec::new(); // per idea: (topic key, label)
+        let segs_by_text: HashMap<String, Vec<Asp>> = self
+            .in_space(space)
+            .flat_map(|m| self.segs(m))
+            .map(|s| (s.text.clone(), s.aspects.clone()))
+            .collect();
+        for s in &said {
+            let mut t: Vec<(String, String)> = Vec::new();
+            for a in segs_by_text.get(&s.text).into_iter().flatten() {
+                if a.key != key {
+                    t.push((a.key.clone(), shown(&a.name)));
+                }
+            }
+            for w in content_words(&s.text, key) {
+                if !t.iter().any(|(k, _)| k.split_whitespace().any(|p| p == w)) {
+                    let label = s.text.split(|c: char| !(c.is_alphanumeric() || c == '\'')).find(|r| singular(&r.to_lowercase().replace("'s", "")) == w).map(|r| r.replace("'s", "")).unwrap_or(w.clone());
+                    t.push((w, label));
+                }
+            }
+            topics.push(t);
+        }
+        let mut count: HashMap<&str, usize> = HashMap::new();
+        for t in &topics {
+            for (k, _) in t {
+                *count.entry(k.as_str()).or_default() += 1;
+            }
+        }
+        let mut taken = vec![false; said.len()];
+        let mut keys: Vec<(&str, usize, usize)> = count.iter().filter(|(_, n)| **n >= 2).map(|(k, n)| {
+            let first = topics.iter().position(|t| t.iter().any(|(x, _)| x == k)).unwrap_or(usize::MAX);
+            (*k, *n, first)
+        }).collect();
+        // Aspects before words, then more mentions, then most recent.
+        keys.sort_by(|a, b| {
+            let aa = segs_by_text.values().flatten().any(|x| x.key == a.0);
+            let bb = segs_by_text.values().flatten().any(|x| x.key == b.0);
+            bb.cmp(&aa).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2))
+        });
+        for (k, _, _) in keys {
+            let idx: Vec<usize> = (0..said.len()).filter(|&i| !taken[i] && topics[i].iter().any(|(x, _)| x == k)).collect();
+            if idx.len() < 2 {
+                continue;
+            }
+            let label = topics[idx[0]].iter().find(|(x, _)| x == k).map(|(_, l)| l.clone()).unwrap_or_default();
+            let mut cs = label.chars();
+            let label = cs.next().map(|f| f.to_uppercase().collect::<String>() + cs.as_str()).unwrap_or_default();
+            for &i in &idx {
+                taken[i] = true;
+            }
+            v.threads.push(Thread { label, said: idx.iter().map(|&i| said[i].clone()).collect() });
+        }
+        v.once = (0..said.len()).filter(|&i| !taken[i]).map(|i| said[i].clone()).collect();
+        // Lately: the topic of each recent idea, newest first, up to three.
+        for (i, _) in said.iter().enumerate().take(6) {
+            let pick = v.threads.iter().find(|t| t.said.iter().any(|x| x.text == said[i].text)).map(|t| t.label.clone())
+                .or_else(|| topics[i].first().map(|(_, l)| l.clone()));
+            if let Some(p) = pick {
+                let is_person = segs_by_text.values().flatten().any(|x| x.kind == AKind::Person && shown(&x.name) == p);
+                let shown_p = if is_person { p } else { natural(&p, &said[i].text) };
+                if !v.lately.iter().any(|x| x.eq_ignore_ascii_case(&shown_p)) {
+                    v.lately.push(shown_p);
+                }
+            }
+            if v.lately.len() == 3 {
+                break;
+            }
+        }
+        v
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_aspect_sheet_summarises_from_your_words() {
+        let b = book();
+        let v = b.aspect_view(LIFE, "mum");
+        assert!(v.loops.iter().any(|s| s.text.contains("seeds")), "to-dos that mention her");
+        assert!(v.facts.iter().any(|s| s.text == "Loves her garden."), "what you said she is: {:?}", v.facts);
+        assert!(v.threads.iter().any(|t| t.label == "Sunday" && t.said.len() == 2), "{:?}", v.threads);
+        assert!(!v.lately.is_empty() && v.lately.len() <= 3);
+        assert_eq!(lately_line(&v.lately), "Sunday, garden, Jonas.");
+        let total: usize = v.threads.iter().map(|t| t.said.len()).sum::<usize>() + v.once.len();
+        assert!(total >= v.moments, "every idea is reachable");
+    }
 
     fn book() -> Book {
         let mut b = Book::new();
