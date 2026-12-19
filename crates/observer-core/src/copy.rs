@@ -13,7 +13,7 @@ pub enum Part {
     /// Observer's tidy version: its items under their headings.
     Summary,
     Todos,
-    /// Thinking and Feeling items.
+    /// Thought and Felt items.
     Thoughts,
     /// The aspects in the node (people, places, things...).
     Aspects,
@@ -43,7 +43,7 @@ pub fn text(note: &Note, part: Part, aspects: &[String]) -> Option<String> {
             .collect::<Vec<_>>()
             .join("\n\n"),
         Part::Todos => lines(&[Kind::Todo]).iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n"),
-        Part::Thoughts => lines(&[Kind::Thinking, Kind::Feeling]).join("\n"),
+        Part::Thoughts => lines(&[Kind::Thought, Kind::Felt]).join("\n"),
         Part::Aspects => aspects.join(", "),
     };
     (!out.is_empty()).then_some(out)
@@ -74,11 +74,11 @@ mod tests {
 
     #[test]
     fn parts_copy_only_their_items() {
-        let n = note("Gym with Anna. Felt great. Buy milk", &[(Kind::Doing, "Gym with Anna"), (Kind::Feeling, "Felt great"), (Kind::Todo, "Buy milk")]);
+        let n = note("Gym with Anna. Felt great. Buy milk", &[(Kind::Did, "Gym with Anna"), (Kind::Felt, "Felt great"), (Kind::Todo, "Buy milk")]);
         assert_eq!(text(&n, Part::Everything, &[]).unwrap(), "Gym with Anna. Felt great. Buy milk");
         assert_eq!(text(&n, Part::Todos, &[]).unwrap(), "- Buy milk");
         assert_eq!(text(&n, Part::Thoughts, &[]).unwrap(), "Felt great");
-        assert_eq!(text(&n, Part::Summary, &[]).unwrap(), "Doing\n- Gym with Anna\n\nFeeling\n- Felt great\n\nTo-dos\n- Buy milk");
+        assert_eq!(text(&n, Part::Summary, &[]).unwrap(), "Did\n- Gym with Anna\n\nFelt\n- Felt great\n\nTo-do\n- Buy milk");
         assert_eq!(text(&n, Part::Aspects, &["Anna".into(), "the gym".into()]).unwrap(), "Anna, the gym");
         assert_eq!(text(&n, Part::Aspects, &[]), None);
     }

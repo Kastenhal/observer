@@ -21,7 +21,7 @@
   --k-place: light-dark(#1f8a5b, #6fd4a2);
   --k-thing: light-dark(#b9770e, #f0bd5c);
   --k-activity: light-dark(#7a4fd0, #b99cff);
-  --k-feeling: light-dark(#c8466f, #ff94b4);
+  --k-topic: light-dark(#0e7c86, #6fd3db);
   /* Calm settle: Apple-like spring with no bounce (about 0.6 s). */
   --settle: cubic-bezier(.22, .9, .25, 1);
 }
@@ -412,3 +412,6 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .thread .rows { padding-left: 8px; }
 .thread .row:last-child { border-bottom: 0; }
 @media (prefers-reduced-motion: reduce) { .thread summary svg, .facts button { transition: none; } }
+
+/* Part of each idea (Where, Did, Felt, Thought, To-do): Observer's quiet label. */
+.seg .part { display: block; font: 600 11px var(--sans); font-style: normal; letter-spacing: .04em; text-transform: uppercase; color: var(--obs-ink, var(--obs)); opacity: .85; margin-bottom: 2px; }

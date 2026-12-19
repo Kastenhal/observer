@@ -40,7 +40,9 @@ pub struct Aspect {
     pub kind: AKind,
 }
 
-/// What an aspect is (Markus, Dec 15): a person, place, thing, activity or feeling that comes back.
+/// What an aspect is (word list, Markus Dec 19): Person (a specific person or pet), Place (a location you
+/// can go to), Activity (something you do again and again), Thing (a physical object you own or use),
+/// Topic (a subject you keep coming back to). Feelings are NOT aspects: they belong to a moment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum AKind {
@@ -49,7 +51,9 @@ pub enum AKind {
     Place,
     Thing,
     Activity,
-    Feeling,
+    /// Old saves said "feeling"; they load as Topic and emotion words are then dropped.
+    #[serde(alias = "feeling")]
+    Topic,
 }
 
 impl AKind {
@@ -59,7 +63,7 @@ impl AKind {
             "place" => AKind::Place,
             "thing" | "object" => AKind::Thing,
             "activity" | "doing" => AKind::Activity,
-            "feeling" | "emotion" => AKind::Feeling,
+            "topic" | "subject" => AKind::Topic,
             _ => return None,
         })
     }
@@ -69,7 +73,7 @@ impl AKind {
             AKind::Place => "Place",
             AKind::Thing => "Thing",
             AKind::Activity => "Activity",
-            AKind::Feeling => "Feeling",
+            AKind::Topic => "Topic",
         }
     }
     pub fn icon(self) -> &'static str {
@@ -78,7 +82,7 @@ impl AKind {
             AKind::Place => "map-pin",
             AKind::Thing => "tag",
             AKind::Activity => "dumbbell",
-            AKind::Feeling => "heart",
+            AKind::Topic => "hash",
         }
     }
 }
@@ -469,10 +473,10 @@ mod tests {
 
     #[test]
     fn claude_aspects_are_checked() {
-        let raw = vec![("person".to_string(), "Anna".to_string()), ("weird".to_string(), "x".to_string()), ("feeling".to_string(), "calm".to_string()), ("person".to_string(), "anna".to_string())];
+        let raw = vec![("person".to_string(), "Anna".to_string()), ("weird".to_string(), "x".to_string()), ("feeling".to_string(), "calm".to_string()), ("topic".to_string(), "money".to_string()), ("person".to_string(), "anna".to_string())];
         let f = from_claude(&raw);
-        assert_eq!(f.len(), 2);
-        assert_eq!(f[1].kind, AKind::Feeling);
+        assert_eq!(f.len(), 2, "feelings are not aspects");
+        assert_eq!(f[1].kind, AKind::Topic);
     }
 
     fn keys(t: &str) -> Vec<String> {

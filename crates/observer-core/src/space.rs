@@ -133,6 +133,8 @@ impl Anchor {
 pub struct Seg {
     pub text: String,
     pub aspects: Vec<Asp>,
+    /// What the line is doing: Where, Did, Felt, Thought or To-do (word list, Dec 19).
+    pub part: crate::sort::Kind,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -278,7 +280,8 @@ const CUE_ANY: &[&str] = &[
     "besides that", "and then", "after that", "side note", "random thought", "remind me",
     "don't forget", "dont forget", "note to self", "unrelated but", "also random",
 ];
-/// Cues that open a new idea only after a pause (a comma, or "and / but / so").
+/// Cues that open a new idea only after a pause (a comma, or "and / but / so"): intent, a time shift,
+/// or a turn inward ("I feel", "honestly", "I was thinking").
 const CUE_SOFT: &[&str] = &[
     "also", "then i", "then we", "later", "afterwards", "meanwhile", "plus", "on top of that",
     "okay so", "ok so", "alright so", "so yeah", "and yeah", "i need to", "i have to", "i gotta",
@@ -470,11 +473,15 @@ impl Book {
     pub fn segs(&self, m: &Moment) -> Vec<Seg> {
         let known: Vec<&Anchor> = self.anchors_in(&m.space).collect();
         let texts = segments(&m.text);
-        let mut segs: Vec<Seg> = texts.into_iter().map(|t| Seg { text: t, aspects: Vec::new() }).collect();
+        let mut segs: Vec<Seg> = texts.into_iter().map(|t| Seg { part: crate::sort::classify(&t), text: t, aspects: Vec::new() }).collect();
         if segs.is_empty() {
             return segs;
         }
         let add = |s: &mut Seg, a: Asp| {
+            // Feelings are not aspects (word list, Dec 19); old saves may still name one.
+            if crate::sort::EMOTIONS.contains(&a.key.as_str()) {
+                return;
+            }
             if a.key.len() >= 2 && !s.aspects.iter().any(|b| b.key == a.key) {
                 s.aspects.push(a);
             }
@@ -863,12 +870,12 @@ impl Book {
         // Sela first, so its scenes exist before life mentions them.
         let sela: Vec<(&str, f64, &str, Vec<Found>, Vec<&str>, Vec<&str>)> = vec![
             ("s-s1", 0.2, "At dawn the two brothers walk the beach. The younger one stacks stones at the waterline, one for every person they lost.", vec![f("brothers", Person), f("beach", Place), f("stones", Thing)], vec![], vec![]),
-            ("s-s2", 0.4, "The Order lands at night. They burn the village, and the fire can be seen from the beach for miles.", vec![f("the Order", Person), f("village", Place), f("fire", Thing), f("beach", Place)], vec![], vec![]),
-            ("s-s3", 0.6, "Because of the fire, the brothers are split up. The elder brother is taken by the Order.", vec![f("fire", Thing), f("brothers", Person), f("the Order", Person)], vec!["s-s2"], vec![]),
-            ("s-s4", 1.1, "The elder brother learns that the Order collects stones that hold memories.", vec![f("brothers", Person), f("the Order", Person), f("stones", Thing), f("memories", Thing)], vec!["s-s3"], vec![]),
+            ("s-s2", 0.4, "The Order lands at night. They burn the village, and the fire can be seen from the beach for miles.", vec![f("the Order", Topic), f("village", Place), f("fire", Topic), f("beach", Place)], vec![], vec![]),
+            ("s-s3", 0.6, "Because of the fire, the brothers are split up. The elder brother is taken by the Order.", vec![f("fire", Topic), f("brothers", Person), f("the Order", Topic)], vec!["s-s2"], vec![]),
+            ("s-s4", 1.1, "The elder brother learns that the Order collects stones that hold memories.", vec![f("brothers", Person), f("the Order", Topic), f("stones", Thing), f("memories", Topic)], vec!["s-s3"], vec![]),
             ("s-s5", 1.3, "The younger brother keeps beach sand in his pocket so he never forgets home.", vec![f("brothers", Person), f("beach", Place), f("sand", Thing)], vec![], vec![]),
-            ("s-s6", 1.8, "Years later the elder finds a stack of stones in the Order's vault and knows his brother is alive.", vec![f("stones", Thing), f("the Order", Person), f("brothers", Person)], vec!["s-s1", "s-s4"], vec![]),
-            ("s-s7", 2.3, "The brothers meet again by the fire, and neither of them speaks first.", vec![f("brothers", Person), f("fire", Thing)], vec!["s-s6"], vec!["The brothers meet again on the beach.", "The brothers meet again on the beach, at night."]),
+            ("s-s6", 1.8, "Years later the elder finds a stack of stones in the Order's vault and knows his brother is alive.", vec![f("stones", Thing), f("the Order", Topic), f("brothers", Person)], vec!["s-s1", "s-s4"], vec![]),
+            ("s-s7", 2.3, "The brothers meet again by the fire, and neither of them speaks first.", vec![f("brothers", Person), f("fire", Topic)], vec!["s-s6"], vec!["The brothers meet again on the beach.", "The brothers meet again on the beach, at night."]),
         ];
         for (id, d, text, given, causes, versions) in sela {
             let created = start + d * day;
@@ -893,18 +900,18 @@ impl Book {
             self.settle(id);
         }
         let life: Vec<(&str, f64, &str, Vec<Found>, bool)> = vec![
-            ("s-l1", 0.0 * day + 8.2 * hr, "Coffee with Jonas at the harbour before work. He is nervous about the new job.", vec![f("Jonas", Person), f("harbour", Place), f("work", Thing), f("job", Thing)], false),
+            ("s-l1", 0.0 * day + 8.2 * hr, "Coffee with Jonas at the harbour before work. He is nervous about the new job.", vec![f("Jonas", Person), f("harbour", Place), f("work", Topic), f("job", Topic)], false),
             ("s-l2", 0.0 * day + 18.5 * hr, "Long run along the beach. My legs felt heavy but my head cleared.", vec![f("beach", Place), f("run", Activity)], true),
-            ("s-l3", 1.0 * day + 14.0 * hr, "Work was slow, so I spent the afternoon sketching instead.", vec![f("work", Thing), f("sketching", Activity)], false),
-            ("s-l4", 1.0 * day + 21.0 * hr, "Called mum. She asked about Jonas again. I felt guilty because I have not visited her in weeks.", vec![f("mum", Person), f("Jonas", Person), f("guilty", Feeling)], true),
-            ("s-l5", 2.0 * day + 7.5 * hr, "Bad sleep. Woke up at four thinking about work.", vec![f("sleep", Thing), f("work", Thing)], false),
-            ("s-l6", 2.0 * day + 17.8 * hr, "Walked on the beach after work. The waves made me think of the Sela scene where the brothers stack stones by the water.", vec![f("beach", Place), f("work", Thing), f("brothers", Person), f("stones", Thing)], true),
-            ("s-l7", 3.0 * day + 8.0 * hr, "Jonas got the job! We are celebrating at the harbour on Friday.", vec![f("Jonas", Person), f("harbour", Place), f("job", Thing)], false),
+            ("s-l3", 1.0 * day + 14.0 * hr, "Work was slow, so I spent the afternoon sketching instead.", vec![f("work", Topic), f("sketching", Activity)], false),
+            ("s-l4", 1.0 * day + 21.0 * hr, "Called mum. She asked about Jonas again. I felt guilty because I have not visited her in weeks.", vec![f("mum", Person), f("Jonas", Person)], true),
+            ("s-l5", 2.0 * day + 7.5 * hr, "Bad sleep. Woke up at four thinking about work.", vec![f("sleep", Topic), f("work", Topic)], false),
+            ("s-l6", 2.0 * day + 17.8 * hr, "Walked on the beach after work. The waves made me think of the Sela scene where the brothers stack stones by the water.", vec![f("beach", Place), f("work", Topic), f("brothers", Person), f("stones", Thing)], true),
+            ("s-l7", 3.0 * day + 8.0 * hr, "Jonas got the job! We are celebrating at the harbour on Friday.", vec![f("Jonas", Person), f("harbour", Place), f("job", Topic)], false),
             ("s-l8", 3.0 * day + 12.5 * hr, "Sketching at lunch again. I feel lighter when I draw, and then I want to run.", vec![f("sketching", Activity), f("run", Activity)], false),
             ("s-l9", 3.0 * day + 13.0 * hr, "I should visit mum this weekend and bring Jonas.", vec![f("mum", Person), f("Jonas", Person)], false),
             ("s-l10", 3.0 * day + 19.0 * hr, "Mum loves her garden. She showed me every tomato plant on a video call.", vec![f("mum", Person), f("garden", Place)], false),
-            ("s-l11", 4.0 * day + 9.0 * hr, "Mum's knee is sore again, so Sunday lunch moves to her place.", vec![f("mum", Person), f("Sunday", Thing)], true),
-            ("s-l12", 4.0 * day + 9.5 * hr, "Remind me to bring mum the seeds on Sunday.", vec![f("mum", Person), f("Sunday", Thing)], false),
+            ("s-l11", 4.0 * day + 9.0 * hr, "Mum's knee is sore again, so Sunday lunch moves to her place.", vec![f("mum", Person), f("Sunday", Topic)], true),
+            ("s-l12", 4.0 * day + 9.5 * hr, "Remind me to bring mum the seeds on Sunday.", vec![f("mum", Person), f("Sunday", Topic)], false),
         ];
         let mut n = 0;
         for (id, at, text, given, rec) in life {

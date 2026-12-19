@@ -238,7 +238,7 @@ fn kind_colour(k: AKind) -> &'static str {
         AKind::Place => "var(--k-place)",
         AKind::Thing => "var(--k-thing)",
         AKind::Activity => "var(--k-activity)",
-        AKind::Feeling => "var(--k-feeling)",
+        AKind::Topic => "var(--k-topic)",
     }
 }
 
@@ -246,9 +246,9 @@ fn kind_icon(k: AKind) -> &'static str {
     match k {
         AKind::Person => "user",
         AKind::Place => "map-pin",
-        AKind::Thing => "tag",
+        AKind::Thing => "box",
         AKind::Activity => "dumbbell",
-        AKind::Feeling => "heart",
+        AKind::Topic => "hash",
     }
 }
 
@@ -2052,9 +2052,10 @@ impl App {
                     let n = links.iter().filter(|l| l.seg == Some(i)).count();
                     let cnt = if n > 0 { format!("<small>{n}</small>") } else { String::new() };
                     seg_html += &format!(
-                        r#"<li><button type="button" class="seg{}" data-seg="{i}" aria-pressed="{}"><span>{}</span>{cnt}</button></li>"#,
+                        r#"<li><button type="button" class="seg{}" data-seg="{i}" aria-pressed="{}"><span><em class="part">{}</em>{}</span>{cnt}</button></li>"#,
                         if self.seg == Some(i) { " on" } else { "" },
                         self.seg == Some(i),
+                        s.part.heading(),
                         esc(&s.text)
                     );
                 }
