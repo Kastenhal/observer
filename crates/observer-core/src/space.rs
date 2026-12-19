@@ -177,6 +177,19 @@ pub struct Book {
     #[serde(default)]
     pub trash: Vec<Moment>,
     pub current: String,
+    /// Your corrections, remembered forever (undoable): "this is the same as that" ...
+    #[serde(default)]
+    pub merged: Vec<Merge>,
+    /// ... and "this is not an aspect" (space, key). Observer never brings it back.
+    #[serde(default)]
+    pub removed: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Merge {
+    pub space: String,
+    pub from: String,
+    pub into: String,
 }
 
 /* ---------- words ---------- */
@@ -188,6 +201,80 @@ const NOT_ASPECTS: &[&str] = &[
     "coffee", "long", "short", "bad", "good", "great", "nice", "lunch", "dinner", "breakfast", "morning", "evening", "night", "home",
     "just", "really", "finally", "again", "everything", "nothing", "something", "everyone", "someone",
 ];
+
+/* ---------- which words become aspects (Dec 19) ----------
+Root cause (Markus: "stones don't make sense as aspects; job and work should be one"):
+the rules matched surface words, with no test for "would you ever open this?" and no
+idea that two words mean one thing. Now:
+1. THE ASPECT TEST: specific (a named person, a named place, your own job, a named story
+   element) + it recurs (an aspect node needs two mentions) + something you'd look up.
+   Generic common nouns (stones, tyre, coffee) stay plain words inside nodes.
+2. ONE THING, ONE ASPECT: words that mean the same merge (work, job, shift, office);
+   plurals and "the" collapse in akey(). Embeddings on the device later.
+3. YOUR CORRECTIONS STICK: Merge and Remove on the aspect sheet are remembered. */
+
+/// Words that mean one thing: (key, shown name, kind, words).
+const ALIASES: &[(&str, &str, AKind, &[&str])] = &[
+    ("work", "Work", AKind::Topic, &["work", "job", "shift", "office", "boss", "career", "workplace", "coworker", "colleague"]),
+    ("mum", "Mum", AKind::Person, &["mum", "mom", "mother", "mama", "mam", "mummy", "mommy"]),
+    ("dad", "Dad", AKind::Person, &["dad", "father", "papa", "daddy"]),
+    ("running", "Running", AKind::Activity, &["run", "running", "jog", "jogging"]),
+    ("drawing", "Drawing", AKind::Activity, &["sketch", "sketching", "drawing", "draw", "doodling"]),
+    ("sleep", "Sleep", AKind::Topic, &["sleep", "slept", "insomnia", "nap"]),
+    ("gym", "Gym", AKind::Place, &["gym", "fitness studio"]),
+    ("money", "Money", AKind::Topic, &["money", "rent", "budget", "salary", "savings", "debt"]),
+    ("health", "Health", AKind::Topic, &["health", "doctor", "illness"]),
+];
+/// People you'd name by role.
+const KIN: &[&str] = &[
+    "mum", "dad", "sister", "brother", "grandma", "grandpa", "granny", "nan", "wife", "husband", "partner",
+    "boyfriend", "girlfriend", "son", "daughter", "aunt", "uncle", "cousin", "niece", "nephew", "baby", "kid", "kids",
+];
+/// Places people go back to by their common name.
+const PLACES: &[&str] = &[
+    "gym", "harbour", "harbor", "beach", "office", "park", "garden", "church", "school", "university", "cafe",
+    "pub", "library", "lake", "river", "forest", "market", "studio", "pool", "airport", "hospital", "farm",
+    "cabin", "allotment", "village", "castle", "vault", "temple", "keep", "city",
+];
+
+/// The one key and name for a word that has synonyms ("job" -> work / Work).
+pub fn canon(key: &str) -> Option<(&'static str, &'static str, AKind)> {
+    ALIASES.iter().find(|(k, _, _, words)| *k == key || words.contains(&key)).map(|(k, n, kind, _)| (*k, *n, *kind))
+}
+
+/// All the words that count as saying this aspect.
+fn words_for(key: &str) -> Vec<&str> {
+    match ALIASES.iter().find(|(k, ..)| *k == key) {
+        Some((_, _, _, w)) => w.to_vec(),
+        None => vec![key],
+    }
+}
+
+/// Is it written like a name somewhere in the text (capital letter, not just starting the sentence)?
+fn written_as_name(text: &str, key: &str) -> bool {
+    let toks: Vec<&str> = text.split_whitespace().collect();
+    let first = key.split_whitespace().last().unwrap_or(key);
+    toks.iter().enumerate().any(|(i, t)| {
+        let w = t.trim_matches(|c: char| !c.is_alphanumeric()).replace("'s", "");
+        let sentence_start = i == 0 || toks[i - 1].ends_with(['.', '!', '?']);
+        singular(&w.to_lowercase()) == first && w.chars().next().is_some_and(|c| c.is_uppercase()) && !sentence_start
+    })
+}
+
+/// The aspect test: specific, and something you'd look up.
+fn worth_aspect(key: &str, kind: AKind, text: &str) -> bool {
+    if canon(key).is_some() {
+        return true;
+    }
+    let low = format!(" {} ", text.to_lowercase());
+    match kind {
+        AKind::Person => written_as_name(text, key) || KIN.contains(&key),
+        AKind::Place => written_as_name(text, key) || PLACES.contains(&key) || low.contains(&format!("'s {key}")),
+        AKind::Activity => true,
+        AKind::Thing => written_as_name(text, key) || low.contains(&format!(" my {key}")) || low.contains(&format!(" our {key}")),
+        AKind::Topic => written_as_name(text, key),
+    }
+}
 
 /// A key that matches across moments: lowercase, no "the", no "'s", singular-ish.
 pub fn akey(name: &str) -> String {
@@ -477,9 +564,26 @@ impl Book {
         if segs.is_empty() {
             return segs;
         }
+        let space = m.space.clone();
         let add = |s: &mut Seg, a: Asp| {
             // Feelings are not aspects (word list, Dec 19); old saves may still name one.
             if crate::sort::EMOTIONS.contains(&a.key.as_str()) {
+                return;
+            }
+            // One thing, one aspect: synonyms first, then your merges.
+            let mut a = match canon(&a.key) {
+                Some((k, n, kind)) => Asp { key: k.into(), name: n.into(), kind },
+                None => a,
+            };
+            for _ in 0..8 {
+                let Some(mg) = self.merged.iter().find(|g| g.space == space && g.from == a.key) else { break };
+                a.key = mg.into.clone();
+                if let Some(t) = self.anchor(&space, &mg.into) {
+                    a.name = t.name.clone();
+                    a.kind = t.kind;
+                }
+            }
+            if self.removed.iter().any(|(sp, k)| *sp == space && *k == a.key) {
                 return;
             }
             if a.key.len() >= 2 && !s.aspects.iter().any(|b| b.key == a.key) {
@@ -491,7 +595,7 @@ impl Book {
             let key = akey(&f.name);
             let mut placed = false;
             for s in segs.iter_mut() {
-                if says(&s.text, &key) {
+                if says(&s.text, &key) && worth_aspect(&key, f.kind, &s.text) {
                     add(s, Asp { key: key.clone(), name: shown(&f.name), kind: f.kind });
                     placed = true;
                 }
@@ -501,7 +605,7 @@ impl Book {
         for s in segs.iter_mut() {
             // Aspects this space already knows, wherever the words say them.
             for a in &known {
-                if says(&s.text, &a.key) {
+                if words_for(&a.key).iter().any(|w| says(&s.text, w)) || self.merged.iter().any(|g| g.space == m.space && g.into == a.key && says(&s.text, &g.from)) {
                     add(s, Asp { key: a.key.clone(), name: shown(&a.name), kind: a.kind });
                 }
             }
@@ -516,7 +620,16 @@ impl Book {
                 if !a.name.contains(' ') && first == a.name && !s.text[first.len()..].contains(&a.name) {
                     continue;
                 }
+                if !worth_aspect(&key, a.kind, &s.text) {
+                    continue;
+                }
                 add(s, Asp { key, name: shown(&a.name), kind: a.kind });
+            }
+            // Words with a known meaning ("job", "jogging") even when no rule named them.
+            for (k, n, kind, words) in ALIASES {
+                if words.iter().any(|w| says(&s.text, w)) {
+                    add(s, Asp { key: (*k).into(), name: (*n).into(), kind: *kind });
+                }
             }
         }
         segs
@@ -607,6 +720,29 @@ impl Book {
     }
 
     /// Aspect nodes nothing mentions any more (after a trash) go away.
+    /// Bring aspect nodes in line with today's rules and your corrections: drop the ones that no
+    /// longer pass, add the ones that now come up twice (placed where their moments are).
+    pub fn refresh_anchors(&mut self) {
+        self.tidy_anchors();
+        let spaces: Vec<String> = self.spaces.iter().map(|s| s.id.clone()).collect();
+        for sp in spaces {
+            let mut men: Vec<(String, Vec<String>)> = self.mentions(&sp).into_iter().filter(|(_, ids)| ids.len() >= ANCHOR_AT).collect();
+            men.sort();
+            for (key, ids) in men {
+                if self.anchor(&sp, &key).is_some() {
+                    continue;
+                }
+                let Some(a) = ids.iter().filter_map(|i| self.get(i)).flat_map(|m| self.aspects_of(m)).find(|a| a.key == key) else { continue };
+                let pts: Vec<Pt> = ids.iter().filter_map(|i| self.get(i)).filter(|o| o.placed).map(|o| o.pos()).collect();
+                if pts.is_empty() {
+                    continue;
+                }
+                let at = self.free_spot(&sp, centroid(&pts), 60.0, "", 40.0, 120.0);
+                self.anchors.push(Anchor { space: sp.clone(), key, name: a.name, kind: a.kind, x: at.x, y: at.y });
+            }
+        }
+    }
+
     pub fn tidy_anchors(&mut self) {
         let mut keep: HashSet<(String, String)> = HashSet::new();
         let spaces: Vec<String> = self.spaces.iter().map(|s| s.id.clone()).collect();
@@ -627,7 +763,7 @@ impl Book {
         let Some(at) = leads.iter().filter_map(|l| lower.find(l).map(|i| i + l.len())).min() else { return Vec::new() };
         let clause = &seg.text[at.min(seg.text.len())..];
         let _ = m;
-        seg.aspects.iter().filter(|a| says(clause, &a.key)).map(|a| a.key.clone()).collect()
+        seg.aspects.iter().filter(|a| words_for(&a.key).iter().any(|w| says(clause, w))).map(|a| a.key.clone()).collect()
     }
 
     /// Everything a moment links to. Aspect links per segment; cause links if the space has them on;
@@ -829,6 +965,28 @@ impl Book {
         let mut v: Vec<&Moment> = self.in_space(space).filter(|m| self.aspects_of(m).iter().any(|a| a.key == key)).collect();
         v.sort_by(|a, b| b.created.total_cmp(&a.created));
         v.into_iter().map(|m| m.id.clone()).collect()
+    }
+
+    /// "These are the same": every mention of `from` now counts as `into`. Remembered.
+    pub fn merge_aspect(&mut self, space: &str, from: &str, into: &str) {
+        if from == into {
+            return;
+        }
+        self.merged.retain(|g| !(g.space == space && g.from == from));
+        for g in self.merged.iter_mut().filter(|g| g.space == space && g.into == from) {
+            g.into = into.to_string();
+        }
+        self.merged.push(Merge { space: space.into(), from: from.into(), into: into.into() });
+        self.removed.retain(|(sp, k)| !(sp == space && k == into));
+        self.refresh_anchors();
+    }
+
+    /// "This is not an aspect": it stays a plain word in your nodes and never comes back.
+    pub fn remove_aspect(&mut self, space: &str, key: &str) {
+        if !self.removed.iter().any(|(sp, k)| sp == space && k == key) {
+            self.removed.push((space.into(), key.into()));
+        }
+        self.tidy_anchors();
     }
 
     /// Take the try-out data away (your own moments stay).
@@ -1237,6 +1395,25 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_specific_things_become_aspects_and_synonyms_merge() {
+        let mut b = book();
+        let keys: Vec<String> = b.anchors.iter().map(|a| format!("{}:{}", a.space, a.key)).collect();
+        eprintln!("{keys:?}");
+        assert!(!keys.iter().any(|k| k.ends_with(":stone") || k.ends_with(":fire") || k.ends_with(":job")), "{keys:?}");
+        assert!(keys.contains(&"life:work".to_string()), "job and work are one aspect: {keys:?}");
+        assert!(keys.contains(&"s-sela:order".to_string()) && keys.contains(&"life:mum".to_string()));
+        // Your corrections stick, and undo with the book.
+        b.remove_aspect(LIFE, "sunday");
+        assert!(b.anchor(LIFE, "sunday").is_none());
+        let m = b.get("s-l12").unwrap().clone();
+        assert!(!b.aspects_of(&m).iter().any(|a| a.key == "sunday"), "never comes back");
+        b.merge_aspect(LIFE, "harbour", "beach");
+        let m = b.get("s-l1").unwrap().clone();
+        assert!(b.aspects_of(&m).iter().any(|a| a.key == "beach") && !b.aspects_of(&m).iter().any(|a| a.key == "harbour"));
+        assert!(b.anchor(LIFE, "harbour").is_none());
+    }
 
     #[test]
     fn an_aspect_sheet_summarises_from_your_words() {

@@ -415,3 +415,10 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 
 /* Part of each idea (Where, Did, Felt, Thought, To-do): Observer's quiet label. */
 .seg .part { display: block; font: 600 11px var(--sans); font-style: normal; letter-spacing: .04em; text-transform: uppercase; color: var(--obs-ink, var(--obs)); opacity: .85; margin-bottom: 2px; }
+
+/* Your corrections on an aspect: "Same as..." (merge) and "Not an aspect" (remove). */
+.asp-fix { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.asp-fix .pill { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: 14px var(--sans); cursor: pointer; }
+.asp-fix .pill[aria-expanded=true] { background: var(--line); }
+.merge-pick { flex-basis: 100%; }
+.merge-pick .quiet { margin: 4px 0 8px; }

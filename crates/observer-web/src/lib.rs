@@ -382,6 +382,8 @@ impl App {
                         with_app(move |app| match serde_wasm_bindgen::from_value::<Book>(v) {
                             Ok(b) if !b.spaces.is_empty() => {
                                 app.book = b;
+                                // Today's aspect rules apply to what you already wrote.
+                                app.book.refresh_anchors();
                                 app.loaded = true;
                                 app.show_space(true);
                             }
@@ -1999,13 +2001,22 @@ impl App {
                 focus.from = Some(Target::Aspect(key.clone()));
                 focus.fibres = ids.iter().map(|i| (i.clone(), "fa", kind_colour(a.kind).to_string())).collect();
                 format!(
-                    r#"<div class="grab"></div><header class="sh-top asp" style="--c:{c}"><span class="asp-ic">{ic}</span><h2>{name}</h2>{close}</header><section class="half up"><h3>{obs} Catching up</h3>{up}</section><section class="half mem"><h3>Remembering</h3><h4>{who}</h4>{facts}<h4>Threads</h4>{threads}</section><p class="obs-line">{obs}<span>Observer, from your words. {n} {nodes}. Tap any line to see what you said.</span></p>"#,
+                    r#"<div class="grab"></div><header class="sh-top asp" style="--c:{c}"><span class="asp-ic">{ic}</span><h2>{name}</h2>{close}</header><section class="half up"><h3>{obs} Catching up</h3>{up}</section><section class="half mem"><h3>Remembering</h3><h4>{who}</h4>{facts}<h4>Threads</h4>{threads}</section><p class="obs-line">{obs}<span>Observer, from your words. {n} {nodes}. Tap any line to see what you said.</span></p><footer class="asp-fix"><button type="button" class="pill" data-do="amerge" aria-expanded="false">{merge_ic}<span>Same as…</span></button><button type="button" class="pill" data-do="aremove">{x_ic}<span>Not an aspect</span></button><div class="merge-pick" hidden>{picks}</div></footer>"#,
                     c = kind_colour(a.kind),
                     ic = ico(kind_icon(a.kind), 18.0),
                     name = esc(&space::shown(&a.name)),
                     obs = ico("sparkles", 14.0),
                     n = v.moments,
-                    nodes = if v.moments == 1 { "node" } else { "nodes" }
+                    nodes = if v.moments == 1 { "node" } else { "nodes" },
+                    merge_ic = ico("layers", 15.0),
+                    x_ic = ico("x", 15.0),
+                    picks = {
+                        let mut p = String::new();
+                        for o in self.book.anchors_in(&here).filter(|o| o.key != key) {
+                            p += &format!(r#"<button type="button" class="chip" style="--c:{}" data-merge="{}">{}<span>{}</span></button>"#, kind_colour(o.kind), esc(&o.key), ico(kind_icon(o.kind), 14.0), esc(&space::shown(&o.name)));
+                        }
+                        if p.is_empty() { r#"<p class="quiet">No other aspects here yet.</p>"#.to_string() } else { format!(r#"<p class="quiet">Pick the one it is the same as. Observer will remember.</p><div class="chips">{p}</div>"#) }
+                    }
                 )
             }
             Sheet::Moment { id, mode } => {
@@ -2146,6 +2157,40 @@ impl App {
             self.seg = if self.seg == Some(i) { None } else { Some(i) };
             self.render_sheet();
             self.fit_focus();
+            return;
+        }
+        if let Some(b) = closest(e, "[data-merge]") {
+            let into = b.get_attribute("data-merge").unwrap_or_default();
+            if let Some(Sheet::Aspect(from)) = self.sheet.clone() {
+                let here = self.book.current.clone();
+                let before = self.book.clone();
+                let into_name = self.book.anchor(&here, &into).map(|a| space::shown(&a.name)).unwrap_or_default();
+                self.book.merge_aspect(&here, &from, &into);
+                self.step(before, "Merge aspects");
+                self.draw();
+                self.open_sheet(Sheet::Aspect(into));
+                self.show_toast(&format!("Now part of {into_name}"), true);
+            }
+            return;
+        }
+        if let Some(b) = closest(e, "[data-do=amerge]") {
+            if let Some(p) = doc().query_selector("#sheet .merge-pick").ok().flatten() {
+                let open = p.has_attribute("hidden");
+                if open { let _ = p.remove_attribute("hidden"); } else { let _ = p.set_attribute("hidden", ""); }
+                let _ = b.set_attribute("aria-expanded", if open { "true" } else { "false" });
+            }
+            return;
+        }
+        if closest(e, "[data-do=aremove]").is_some() {
+            if let Some(Sheet::Aspect(key)) = self.sheet.clone() {
+                let here = self.book.current.clone();
+                let before = self.book.clone();
+                self.book.remove_aspect(&here, &key);
+                self.step(before, "Remove aspect");
+                self.close_sheet();
+                self.draw();
+                self.show_toast("No longer an aspect", true);
+            }
             return;
         }
         if let Some(b) = closest(e, ".chip[data-key]") {
