@@ -7,18 +7,13 @@
 //! - [`slots`]: the six numbered slots every wheel has, and what is plugged into them.
 //! - [`geom`]: the hexagon's shape and which direction a flick points.
 //! - [`wheel`]: the wheel's behavior: press, flick, lift, rest, pick, chain, back.
-//! - [`notes`]: notes as dots on the canvas.
+//! - [`space`]: spaces, moments (nodes), aspects, links, the still layout, Find, undo.
+//! - [`aspects`]: the device's own rules for spotting people, places and things in your words.
+//! - [`sort`]: splitting words into sentences and naming each idea's part (Where, Did, Felt...).
 //! - [`view`]: panning and zooming the canvas.
 
 pub mod aspects;
-pub mod copy;
 pub mod geom;
-pub mod groups;
-pub mod icons;
-pub mod notes;
-pub mod profile;
-pub mod samples;
-pub mod settings;
 pub mod slots;
 pub mod space;
 pub mod sort;
@@ -89,8 +84,6 @@ pub struct Feel {
     /// Icon distance between the middle (0) and the edge (100).
     pub icon_pos: f64,
     pub icon_size: f64,
-    /// Zoomed in at least this much, notes show their icon and title.
-    pub label_zoom: f64,
 }
 
 pub const FEEL: Feel = Feel {
@@ -106,5 +99,4 @@ pub const FEEL: Feel = Feel {
     open_ms: 90.0,
     icon_pos: 64.0,
     icon_size: 24.0,
-    label_zoom: 1.4,
 };

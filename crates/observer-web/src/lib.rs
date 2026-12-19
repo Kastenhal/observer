@@ -88,8 +88,6 @@ pub fn start() {
 
 #[derive(Clone)]
 struct Ctx {
-    /// Where the hold started, on the canvas.
-    world: Pt,
     /// The node whose wheel this is, if any.
     note: Option<String>,
     /// The aspect whose wheel this is, if any.
@@ -393,7 +391,7 @@ impl App {
                                 // First time in the workshop build: bring the earlier prototype's nodes into Life, then add samples.
                                 store::get_meta(&db3, "notes", |v| {
                                     with_app(move |app| {
-                                        let old: Vec<observer_core::notes::Note> = serde_wasm_bindgen::from_value(v).unwrap_or_default();
+                                        let old: Vec<space::OldNote> = serde_wasm_bindgen::from_value(v).unwrap_or_default();
                                         app.migrate(old);
                                     })
                                 });
@@ -410,32 +408,8 @@ impl App {
         let _ = window().navigator().storage().persist();
     }
 
-    fn migrate(&mut self, old: Vec<observer_core::notes::Note>) {
-        let mut b = Book::new();
-        let mut old: Vec<_> = old.into_iter().filter(|n| !n.text.trim().is_empty() && n.trashed.is_none()).collect();
-        old.sort_by(|a, b| a.created.total_cmp(&b.created));
-        for n in old {
-            b.moments.push(Moment {
-                id: n.id.clone(),
-                space: LIFE.into(),
-                created: n.created,
-                text: n.text.trim().to_string(),
-                versions: Vec::new(),
-                x: 0.0,
-                y: 0.0,
-                placed: false,
-                pinned: false,
-                seen: true,
-                recording: false,
-                given: n.found.clone(),
-                links: Vec::new(),
-                causes: Vec::new(),
-                from: None,
-                sample: false,
-            });
-            b.settle(&n.id);
-        }
-        b.add_samples(js_sys::Date::now());
+    fn migrate(&mut self, old: Vec<space::OldNote>) {
+        let b = Book::from_old_notes(old, js_sys::Date::now());
         self.book = b;
         self.loaded = true;
         self.persist_now();
@@ -926,18 +900,15 @@ impl App {
     fn open_canvas_wheel(&mut self, p: Pt, pointer_type: &str, pointer_id: Option<i32>, resting: bool, keyboard: bool) {
         self.finish_writing();
         hide_first_hint();
-        let world = self.view.to_world(p);
         let spaces: Vec<(String, String)> = self.book.spaces.iter().map(|s| (s.name.clone(), s.icon.clone())).collect();
         let slots = main_slots(&spaces, self.book.here().cause, self.book.has_samples());
-        self.open_wheel(p, &slots, Ctx { world, note: None, aspect: None }, pointer_type, pointer_id, resting, keyboard);
+        self.open_wheel(p, &slots, Ctx { note: None, aspect: None }, pointer_type, pointer_id, resting, keyboard);
     }
 
     fn open_moment_wheel(&mut self, id: &str, p: Pt) {
         let Some(m) = self.book.get(id) else { return };
-        let world = self.book.space(&m.space).is_some_and(|s| s.kind == SpaceKind::World);
-        let slots = moment_slots(world, m.pinned);
-        let pos = m.pos();
-        self.open_wheel(p, &slots, Ctx { world: pos, note: Some(id.to_string()), aspect: None }, "touch", None, false, false);
+        let slots = moment_slots(m.pinned);
+        self.open_wheel(p, &slots, Ctx { note: Some(id.to_string()), aspect: None }, "touch", None, false, false);
     }
 
     /// Hold on an aspect (Dec 19): Open, Rename, Same as…, Not an aspect, Kind.
@@ -945,8 +916,7 @@ impl App {
         let here = self.book.current.clone();
         let Some(a) = self.book.anchor(&here, key) else { return };
         let kind = [AKind::Person, AKind::Place, AKind::Activity, AKind::Thing, AKind::Topic].iter().position(|k| *k == a.kind).unwrap_or(0);
-        let pos = a.pos();
-        self.open_wheel(p, &aspect_slots(kind), Ctx { world: pos, note: None, aspect: Some(key.to_string()) }, "touch", None, false, false);
+        self.open_wheel(p, &aspect_slots(kind), Ctx { note: None, aspect: Some(key.to_string()) }, "touch", None, false, false);
     }
 
     fn run_effects(&mut self) {
@@ -991,7 +961,7 @@ impl App {
                     el.remove();
                 }
                 self.wheel_el.set_hidden(true);
-                let _ = self.wheel_el.class_list().remove_2("picked", "names");
+                let _ = self.wheel_el.class_list().remove_1("picked");
                 if is_inside(&self.wheel_el) {
                     if let Some(f) = self.return_focus.take() {
                         focus_quietly(&f);
@@ -1205,7 +1175,6 @@ impl App {
                     self.show_toast("Moved to trash", true);
                 }
             }
-            _ => {}
         }
     }
 
@@ -1273,7 +1242,6 @@ impl App {
         set_style(el, "left", &format!("{}px", (w.center.x - bx / 2.0).round()));
         set_style(el, "top", &format!("{}px", (w.center.y - bx / 2.0).round()));
         let layer = &self.wheel_el;
-        toggle(layer, "no-names", true);
         toggle(layer, "resting", w.phase == Phase::Resting);
         let all = |sel: &str| -> Vec<Element> {
             let Ok(list) = el.query_selector_all(sel) else { return Vec::new() };
