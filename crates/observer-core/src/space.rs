@@ -586,6 +586,11 @@ impl Book {
             if self.removed.iter().any(|(sp, k)| *sp == space && *k == a.key) {
                 return;
             }
+            // An aspect node's name and kind win (you may have renamed it or changed its kind).
+            if let Some(t) = self.anchor(&space, &a.key) {
+                a.name = t.name.clone();
+                a.kind = t.kind;
+            }
             if a.key.len() >= 2 && !s.aspects.iter().any(|b| b.key == a.key) {
                 s.aspects.push(a);
             }
@@ -979,6 +984,25 @@ impl Book {
         self.merged.push(Merge { space: space.into(), from: from.into(), into: into.into() });
         self.removed.retain(|(sp, k)| !(sp == space && k == into));
         self.refresh_anchors();
+    }
+
+    /// Your name for an aspect (its key stays, so every mention still finds it).
+    pub fn rename_aspect(&mut self, space: &str, key: &str, name: &str) -> bool {
+        let name = name.trim();
+        match self.anchors.iter_mut().find(|a| a.space == space && a.key == key) {
+            Some(a) if !name.is_empty() => {
+                a.name = name.chars().take(40).collect();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// What kind an aspect is, by your say.
+    pub fn set_aspect_kind(&mut self, space: &str, key: &str, kind: AKind) {
+        if let Some(a) = self.anchors.iter_mut().find(|a| a.space == space && a.key == key) {
+            a.kind = kind;
+        }
     }
 
     /// "This is not an aspect": it stays a plain word in your nodes and never comes back.

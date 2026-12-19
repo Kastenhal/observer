@@ -22,7 +22,7 @@ mod store;
 use dom::*;
 use observer_core::aspects::AKind;
 use observer_core::geom::{pt, wedge_d, ANG, DIR_NAMES};
-use observer_core::slots::{build_wheel, main_slots, moment_slots, Action, Cell, Slots};
+use observer_core::slots::{aspect_slots, build_wheel, main_slots, moment_slots, Action, Cell, Slots};
 use observer_core::space::{self, Book, Hist, LinkKind, Moment, SpaceKind, LIFE, SPACE_ICONS};
 use observer_core::view::{View, Viewport, MAX_ZOOM, MIN_ZOOM};
 use observer_core::wheel::{Effect, KeyOut, Phase, Wheel};
@@ -92,6 +92,8 @@ struct Ctx {
     world: Pt,
     /// The node whose wheel this is, if any.
     note: Option<String>,
+    /// The aspect whose wheel this is, if any.
+    aspect: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -124,7 +126,7 @@ struct DotPress {
 
 /// The open node being moved by hand (it stays where you let go, pinned).
 struct Drag {
-    id: String,
+    target: Target,
     before: Book,
     grab: Pt,
 }
@@ -923,7 +925,7 @@ impl App {
         let world = self.view.to_world(p);
         let spaces: Vec<(String, String)> = self.book.spaces.iter().map(|s| (s.name.clone(), s.icon.clone())).collect();
         let slots = main_slots(&spaces, self.book.here().cause, self.book.has_samples());
-        self.open_wheel(p, &slots, Ctx { world, note: None }, pointer_type, pointer_id, resting, keyboard);
+        self.open_wheel(p, &slots, Ctx { world, note: None, aspect: None }, pointer_type, pointer_id, resting, keyboard);
     }
 
     fn open_moment_wheel(&mut self, id: &str, p: Pt) {
@@ -931,7 +933,16 @@ impl App {
         let world = self.book.space(&m.space).is_some_and(|s| s.kind == SpaceKind::World);
         let slots = moment_slots(world, m.pinned);
         let pos = m.pos();
-        self.open_wheel(p, &slots, Ctx { world: pos, note: Some(id.to_string()) }, "touch", None, false, false);
+        self.open_wheel(p, &slots, Ctx { world: pos, note: Some(id.to_string()), aspect: None }, "touch", None, false, false);
+    }
+
+    /// Hold on an aspect (Dec 19): Open, Rename, Same as…, Not an aspect, Kind.
+    fn open_aspect_wheel(&mut self, key: &str, p: Pt) {
+        let here = self.book.current.clone();
+        let Some(a) = self.book.anchor(&here, key) else { return };
+        let kind = [AKind::Person, AKind::Place, AKind::Activity, AKind::Thing, AKind::Topic].iter().position(|k| *k == a.kind).unwrap_or(0);
+        let pos = a.pos();
+        self.open_wheel(p, &aspect_slots(kind), Ctx { world: pos, note: None, aspect: Some(key.to_string()) }, "touch", None, false, false);
     }
 
     fn run_effects(&mut self) {
@@ -1113,6 +1124,49 @@ impl App {
                 self.step(before, if on { "Pin" } else { "Unpin" });
                 self.draw();
                 self.show_toast(if on { "Pinned" } else { "Unpinned" }, false);
+            }
+            Action::AspectOpen => {
+                if let Some(k) = ctx.aspect {
+                    self.open_sheet(Sheet::Aspect(k));
+                }
+            }
+            Action::AspectMerge => {
+                if let Some(k) = ctx.aspect {
+                    self.open_sheet(Sheet::Aspect(k));
+                    if let Some(p) = doc().query_selector("#sheet .merge-pick").ok().flatten() {
+                        let _ = p.remove_attribute("hidden");
+                        p.scroll_into_view();
+                    }
+                }
+            }
+            Action::AspectRemove => {
+                if let Some(k) = ctx.aspect {
+                    let here = self.book.current.clone();
+                    let before = self.book.clone();
+                    self.book.remove_aspect(&here, &k);
+                    self.step(before, "Remove aspect");
+                    if matches!(&self.sheet, Some(Sheet::Aspect(o)) if *o == k) {
+                        self.close_sheet();
+                    }
+                    self.draw();
+                    self.show_toast("No longer an aspect", true);
+                }
+            }
+            Action::AspectKind(i) => {
+                if let Some(k) = ctx.aspect {
+                    let kind = [AKind::Person, AKind::Place, AKind::Activity, AKind::Thing, AKind::Topic][(i as usize).min(4)];
+                    let here = self.book.current.clone();
+                    let before = self.book.clone();
+                    self.book.set_aspect_kind(&here, &k, kind);
+                    self.step(before, "Aspect kind");
+                    self.draw();
+                    self.show_toast(&format!("Now a {}", kind.label().to_lowercase()), true);
+                }
+            }
+            Action::AspectRename => {
+                if let Some(k) = ctx.aspect {
+                    self.open_renamer(&k);
+                }
             }
             Action::TrashNote => {
                 let Some(id) = ctx.note else { return };
@@ -1337,7 +1391,19 @@ impl App {
                         })
                     })
                 }
-                Target::Aspect(_) => 0,
+                Target::Aspect(key) => {
+                    let key = key.clone();
+                    after(FEEL.hold_ms + 120.0, move || {
+                        with_app(move |a| {
+                            if a.dot_press.as_ref().is_some_and(|d| d.target == Target::Aspect(key.clone())) {
+                                a.dot_press = None;
+                                a.press = None;
+                                a.linking = None;
+                                a.open_aspect_wheel(&key, p);
+                            }
+                        })
+                    })
+                }
             };
             self.dot_press = Some(DotPress { target, start: p, timer });
             self.press = Some(Press { phase: PressPhase::Pending, start: p, timer: 0, ring_timer: 0, view0: self.view });
@@ -1388,36 +1454,52 @@ impl App {
         }
         if let Some(dr) = self.drag.as_ref() {
             let w = self.view.to_world(p) - dr.grab;
-            let id = dr.id.clone();
-            if let Some(m) = self.book.get_mut(&id) {
-                m.x = w.x.round();
-                m.y = w.y.round();
-            }
-            if let Some(el) = self.els.get(&id) {
-                set_style(el, "left", &format!("{}px", w.x.round()));
-                set_style(el, "top", &format!("{}px", w.y.round()));
+            let (x, y) = (w.x.round(), w.y.round());
+            let here = self.book.current.clone();
+            let el = match dr.target.clone() {
+                Target::Moment(id) => {
+                    if let Some(m) = self.book.get_mut(&id) {
+                        m.x = x;
+                        m.y = y;
+                    }
+                    self.els.get(&id).cloned()
+                }
+                Target::Aspect(key) => {
+                    if let Some(a) = self.book.anchors.iter_mut().find(|a| a.space == here && a.key == key) {
+                        a.x = x;
+                        a.y = y;
+                    }
+                    self.an_els.get(&key).cloned()
+                }
+            };
+            if let Some(el) = el {
+                set_style(&el, "left", &format!("{x}px"));
+                set_style(&el, "top", &format!("{y}px"));
             }
             self.draw_lines();
             return;
         }
         if let Some(dp) = self.dot_press.as_ref() {
             if (p - dp.start).len() > 8.0 {
-                // The open node moves by hand (and stays where you let go). Any other node: the canvas pans.
-                let open = match (&dp.target, &self.sheet) {
-                    (Target::Moment(id), Some(Sheet::Moment { id: o, .. })) if id == o => Some(id.clone()),
-                    _ => None,
-                };
+                // Press a node or aspect and move straight away: it moves with your finger (Dec 19).
+                // Panning starts on empty canvas; holding still opens the wheel.
+                let target = dp.target.clone();
                 let start = dp.start;
                 self.cancel_dot_press();
-                if let Some(id) = open {
+                let here = self.book.current.clone();
+                let pos = match &target {
+                    Target::Moment(id) => self.book.get(id).map(|m| m.pos()),
+                    Target::Aspect(k) => self.book.anchor(&here, k).map(|a| a.pos()),
+                };
+                if let Some(pos) = pos {
                     let w0 = self.view.to_world(start);
-                    let pos = self.book.get(&id).map(|m| m.pos()).unwrap_or(w0);
-                    self.drag = Some(Drag { id, before: self.book.clone(), grab: w0 - pos });
+                    if let Some(el) = match &target { Target::Moment(id) => self.els.get(id), Target::Aspect(k) => self.an_els.get(k) } {
+                        toggle(el, "moving", true);
+                    }
+                    self.drag = Some(Drag { target, before: self.book.clone(), grab: w0 - pos });
                     self.press = None;
                     return;
                 }
-                self.press = Some(Press { phase: PressPhase::Pan, start, timer: 0, ring_timer: 0, view0: self.view });
-                toggle(&self.surface, "panning", true);
             }
         }
         let Some(pr) = self.press.as_mut() else { return };
@@ -1458,8 +1540,14 @@ impl App {
             self.spring_zoom_back();
         }
         if let Some(dr) = self.drag.take() {
-            if let Some(m) = self.book.get_mut(&dr.id) {
-                m.pinned = true;
+            // A moved node stays where you put it (pinned) and keeps its links.
+            if let Target::Moment(id) = &dr.target {
+                if let Some(m) = self.book.get_mut(id) {
+                    m.pinned = true;
+                }
+            }
+            for el in self.els.values().chain(self.an_els.values()) {
+                toggle(el, "moving", false);
             }
             self.step(dr.before, "Move");
             self.draw();
@@ -2462,6 +2550,31 @@ impl App {
         self.namer = Some(panel);
     }
 
+    /// Rename an aspect: the same small panel as naming a space, filled in with its name.
+    fn open_renamer(&mut self, key: &str) {
+        self.close_find();
+        self.close_namer();
+        let here = self.book.current.clone();
+        let Some(a) = self.book.anchor(&here, key) else { return };
+        let panel = create("div");
+        panel.set_id("namer");
+        let _ = panel.set_attribute("data-nohold", "");
+        let _ = panel.set_attribute("data-rename", key);
+        panel.set_inner_html(&format!(
+            r#"<div class="f-row"><input type="text" enterkeyhint="done" aria-label="Rename this aspect" maxlength="40" value="{}"><button type="button" class="ib n-done" aria-label="Rename">{}</button><button type="button" class="ib n-x" aria-label="Cancel">{}</button></div>"#,
+            esc(&space::shown(&a.name)),
+            ico("check", 20.0),
+            ico("x", 18.0)
+        ));
+        doc().body().unwrap().append_child(&panel).unwrap();
+        if let Some(i) = panel.query_selector("input").ok().flatten() {
+            let i: HtmlInputElement = i.unchecked_into();
+            focus_quietly(&i);
+            i.select();
+        }
+        self.namer = Some(panel);
+    }
+
     fn close_namer(&mut self) {
         if let Some(p) = self.namer.take() {
             p.remove();
@@ -2495,6 +2608,20 @@ impl App {
         let Some(p) = &self.namer else { return };
         let name = p.query_selector("input").ok().flatten().map(|i| i.unchecked_into::<HtmlInputElement>().value()).unwrap_or_default();
         let icon = p.query_selector(".pick.on").ok().flatten().and_then(|b| b.get_attribute("data-icon")).unwrap_or_else(|| "feather".into());
+        if let Some(key) = p.get_attribute("data-rename") {
+            self.close_namer();
+            let here = self.book.current.clone();
+            let before = self.book.clone();
+            if self.book.rename_aspect(&here, &key, &name) {
+                self.step(before, "Rename aspect");
+                self.draw();
+                if matches!(&self.sheet, Some(Sheet::Aspect(o)) if *o == key) {
+                    self.render_sheet();
+                }
+                self.show_toast("Renamed", true);
+            }
+            return;
+        }
         self.close_namer();
         let before = self.book.clone();
         let Some(id) = self.book.add_space(format!("w-{}", uid()), &name, &icon) else {

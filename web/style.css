@@ -422,3 +422,7 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .asp-fix .pill[aria-expanded=true] { background: var(--line); }
 .merge-pick { flex-basis: 100%; }
 .merge-pick .quiet { margin: 4px 0 8px; }
+
+/* Moving a node or aspect: it lifts a little under your finger. */
+.mo.moving, .an.moving { z-index: 6; filter: drop-shadow(0 4px 8px rgb(0 0 0 / .22)); transition: none !important; }
+.an.moving { scale: calc(var(--inv, 1) * 1.12); }

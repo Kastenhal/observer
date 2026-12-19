@@ -62,6 +62,16 @@ pub enum Action {
     Connections,
     /// Draw a missed link yourself: tap the other node next.
     Link,
+    /// Aspect wheel (Dec 19): open its sheet.
+    AspectOpen,
+    /// Give the aspect another name.
+    AspectRename,
+    /// "Same as...": merge it into another aspect.
+    AspectMerge,
+    /// "Not an aspect": it stays a plain word.
+    AspectRemove,
+    /// What kind it is: 0 Person, 1 Place, 2 Activity, 3 Thing, 4 Topic.
+    AspectKind(u8),
 }
 
 /// How the canvas lays notes out (Markus, Dec 15).
@@ -326,9 +336,36 @@ pub fn moment_slots(world: bool, pinned: bool) -> Slots {
     s
 }
 
+/// An aspect's wheel (press and hold on an aspect, Dec 19): 1 Open, 2 Rename, 3 Same as…,
+/// 4 Not an aspect, 5 Kind (Person, Place, Activity, Thing, Topic; Back is 2).
+pub fn aspect_slots(kind: usize) -> Slots {
+    let mut s = Slots::default();
+    s.set("1", act("Open", "book-open", Action::AspectOpen)).unwrap();
+    s.set("2", Feature::Action { name: "Rename".into(), icon: "pencil".into(), action: Action::AspectRename, now: true }).unwrap();
+    s.set("3", act("Same as…", "layers", Action::AspectMerge)).unwrap();
+    s.set("4", act("Not an aspect", "x", Action::AspectRemove)).unwrap();
+    let mut k = Slots::default();
+    let kinds = [("Person", "user"), ("Place", "map-pin"), ("Activity", "dumbbell"), ("Thing", "box"), ("Topic", "hash")];
+    for (i, (name, icon)) in kinds.iter().enumerate() {
+        let slot = [1, 3, 4, 5, 6][i];
+        let label = if i == kind { format!("{name} (now)") } else { (*name).to_string() };
+        k.set(&slot.to_string(), act(&label, icon, Action::AspectKind(i as u8))).unwrap();
+    }
+    s.set("5", Feature::Group { name: "Kind".into(), icon: "tag".into(), slots: Box::new(k) }).unwrap();
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aspect_wheel_has_five_slots_and_kinds() {
+        let (w, warn) = build_wheel(&aspect_slots(0), "", None);
+        assert!(warn.is_empty(), "{warn:?}");
+        let labels: Vec<&str> = w.cells.iter().map(Cell::label).collect();
+        assert_eq!(labels, vec!["Open", "Rename", "Same as…", "Not an aspect", "Kind", ""]);
+    }
 
     fn act(name: &str) -> Feature {
         Feature::Action { name: name.into(), icon: "Page".into(), action: Action::NewNote, now: false }
