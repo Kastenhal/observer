@@ -11,7 +11,7 @@ ver = hashlib.sha1(html.encode()).hexdigest()[:10]
 head = ('<title>Observer</title>\n<link rel="manifest" href="manifest.webmanifest">\n'
         '<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="mobile-web-app-capable" content="yes">\n'
         '<meta name="apple-mobile-web-app-status-bar-style" content="default">\n<meta name="apple-mobile-web-app-title" content="Observer">\n'
-        '<link rel="apple-touch-icon" href="icon-180.png">\n<meta name="theme-color" content="#fefefd">')
+        '<link rel="apple-touch-icon" href="icon-180.png">')
 html = html.replace('<title>Observer prototype</title>', head, 1)
 html = html.replace('</body>', '<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>\n</body>', 1)
 (out / 'index.html').write_text(html)
