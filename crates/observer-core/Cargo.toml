@@ -2,6 +2,7 @@
 name = "observer-core"
 description = "Observer's logic with no browser in it: slots, the wheel, notes, the view. Tested with plain `cargo test`."
 version.workspace = true
+authors.workspace = true
 edition.workspace = true
 license.workspace = true
 
