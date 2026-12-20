@@ -70,6 +70,19 @@ pub fn client(e: &Event) -> Pt {
 pub fn set_style(el: &HtmlElement, prop: &str, val: &str) {
     let _ = el.style().set_property(prop, val);
 }
+/// Set a style only if it is different: an unchanged write still makes the browser restyle the element.
+pub fn set_style_if(el: &HtmlElement, prop: &str, val: &str) {
+    let st = el.style();
+    if st.get_property_value(prop).ok().as_deref() != Some(val) {
+        let _ = st.set_property(prop, val);
+    }
+}
+/// Set an attribute only if it is different.
+pub fn set_attr_if(el: &Element, name: &str, val: &str) {
+    if el.get_attribute(name).as_deref() != Some(val) {
+        let _ = el.set_attribute(name, val);
+    }
+}
 pub fn toggle(el: &Element, class: &str, on: bool) {
     let _ = el.class_list().toggle_with_force(class, on);
 }

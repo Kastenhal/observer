@@ -88,6 +88,7 @@ dependencies = [
  "observer-core",
  "serde",
  "serde-wasm-bindgen",
+ "serde_json",
  "wasm-bindgen",
  "web-sys",
 ]

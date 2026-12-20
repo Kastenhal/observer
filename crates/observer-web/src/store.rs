@@ -84,10 +84,41 @@ pub fn get_meta(db: &IdbDatabase, key: &str, done: impl FnOnce(JsValue) + 'stati
     req.set_onerror(Some(fail.unchecked_ref()));
 }
 
-/// Write one value to the meta store. Fire and forget, like the JS prototype.
-pub fn set_meta(db: &IdbDatabase, key: &str, val: &JsValue) {
-    let _ = db
-        .transaction_with_str_and_mode("meta", IdbTransactionMode::Readwrite)
-        .and_then(|t| t.object_store("meta"))
-        .and_then(|s| s.put_with_key(val, &JsValue::from_str(key)));
+/// Read every (key, text) in the meta store whose key starts with `prefix`, in one request.
+pub fn get_prefixed(db: &IdbDatabase, prefix: &str, done: impl FnOnce(Vec<(String, String)>) + 'static) {
+    let range = web_sys::IdbKeyRange::bound(&JsValue::from_str(prefix), &JsValue::from_str(&format!("{prefix}\u{ffff}")));
+    let store = db.transaction_with_str("meta").and_then(|t| t.object_store("meta"));
+    let reqs = range.and_then(|r| store.and_then(|s| Ok((s.get_all_keys_with_key(&r)?, s.get_all_with_key(&r)?))));
+    let Ok((keys, vals)) = reqs else { return done(Vec::new()) };
+    let done = Rc::new(RefCell::new(Some(done)));
+    // Both requests are in one transaction: when the second succeeds, the first has too.
+    let ok = {
+        let (done, vals) = (done.clone(), vals.clone());
+        Closure::once_into_js(move || {
+            let (Ok(k), Ok(v)) = (keys.result(), vals.result()) else { return };
+            let (k, v): (js_sys::Array, js_sys::Array) = (k.unchecked_into(), v.unchecked_into());
+            let out = k.iter().zip(v.iter()).filter_map(|(k, v)| Some((k.as_string()?, v.as_string()?))).collect();
+            if let Some(f) = done.borrow_mut().take() {
+                f(out);
+            }
+        })
+    };
+    let fail = Closure::once_into_js(move || {
+        if let Some(f) = done.borrow_mut().take() {
+            f(Vec::new());
+        }
+    });
+    vals.set_onsuccess(Some(ok.unchecked_ref()));
+    vals.set_onerror(Some(fail.unchecked_ref()));
+}
+
+/// Write and delete many meta values in one transaction (all or nothing). Fire and forget.
+pub fn write_batch(db: &IdbDatabase, put: &[(String, JsValue)], delete: &[String]) {
+    let Ok(s) = db.transaction_with_str_and_mode("meta", IdbTransactionMode::Readwrite).and_then(|t| t.object_store("meta")) else { return };
+    for k in delete {
+        let _ = s.delete(&JsValue::from_str(k));
+    }
+    for (k, v) in put {
+        let _ = s.put_with_key(v, &JsValue::from_str(k));
+    }
 }

@@ -21,6 +21,8 @@ use crate::Pt;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+pub use crate::history::Hist;
+
 pub const LIFE: &str = "life";
 /// At most this many spaces (the Spaces wheel has five slots besides Back).
 pub const MAX_SPACES: usize = 5;
@@ -213,6 +215,54 @@ pub struct Book {
     /// Which layout rules the saved positions follow; older saves are tidied once (see LAYOUT).
     #[serde(default)]
     pub layout: u32,
+}
+
+/* ---------- reading each moment once (Dec 20, speed) ----------
+Reading a moment (splitting it into ideas, finding its aspects) is the slowest thing Observer
+does, and drawing a space asked for it again for every moment, every time anything changed:
+with 1,000 nodes that was over a second per tap. What a moment's reading depends on is small and
+known: its words, the aspects named for it, and its space's aspect nodes, merges and removals.
+So each reading is kept under a fingerprint of exactly those, and only read again when one of
+them changes. Every copy of a book (undo history) shares the same readings. */
+
+thread_local! {
+    /// Readings of moments, by fingerprint of everything a reading depends on. Every book shares it
+    /// (undo history, reloads): same inputs, same answer.
+    static MEMO: std::cell::RefCell<HashMap<u64, std::rc::Rc<Vec<Seg>>>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// Above this many kept readings, start over (old ones are for words no longer on the canvas).
+const MEMO_MAX: usize = 20_000;
+
+/// The aspects of a reading, each once, in the order they first come up.
+fn unique_aspects(segs: &[Seg]) -> Vec<Asp> {
+    let mut out: Vec<Asp> = Vec::new();
+    for a in segs.iter().flat_map(|s| &s.aspects) {
+        if !out.iter().any(|b| b.key == a.key) {
+            out.push(a.clone());
+        }
+    }
+    out
+}
+
+/// FNV-1a: a small, fast hash that gives the same answer on every device and every build.
+pub(crate) struct Fnv(u64);
+
+impl Fnv {
+    pub(crate) fn new() -> Self {
+        Fnv(0xcbf2_9ce4_8422_2325)
+    }
+    pub(crate) fn add(&mut self, bytes: &[u8]) -> &mut Self {
+        for b in bytes {
+            self.0 = (self.0 ^ *b as u64).wrapping_mul(0x0100_0000_01b3);
+        }
+        // A separator, so "ab"+"c" and "a"+"bc" differ.
+        self.0 = (self.0 ^ 0xff).wrapping_mul(0x0100_0000_01b3);
+        self
+    }
+    pub(crate) fn get(&self) -> u64 {
+        self.0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -634,6 +684,60 @@ impl Book {
 
     /// The ideas Observer caught in a moment, each with the aspects it mentions.
     pub fn segs(&self, m: &Moment) -> Vec<Seg> {
+        self.reading(m).as_ref().clone()
+    }
+
+    /// The fingerprint of what [`Book::read`] looks at in a space: its aspect nodes, merges, removals.
+    fn context_key(&self, space: &str) -> u64 {
+        let mut h = Fnv::new();
+        h.add(space.as_bytes());
+        for a in self.anchors_in(space) {
+            h.add(a.key.as_bytes()).add(a.name.as_bytes()).add(a.kind.label().as_bytes());
+        }
+        for g in self.merged.iter().filter(|g| g.space == space) {
+            h.add(g.from.as_bytes()).add(g.into.as_bytes());
+        }
+        for (_, k) in self.removed.iter().filter(|(sp, _)| sp == space) {
+            h.add(k.as_bytes());
+        }
+        h.get()
+    }
+
+    /// A moment's reading, read once and then kept (see [`MEMO`]).
+    fn reading(&self, m: &Moment) -> std::rc::Rc<Vec<Seg>> {
+        self.reading_in(m, self.context_key(&m.space))
+    }
+
+    /// The same, for many moments of one space: `ctx` is [`Book::context_key`] of the moment's space.
+    fn reading_in(&self, m: &Moment, ctx: u64) -> std::rc::Rc<Vec<Seg>> {
+        let mut h = Fnv(ctx);
+        h.add(m.text.as_bytes());
+        for f in &m.given {
+            h.add(f.name.as_bytes()).add(f.kind.label().as_bytes());
+        }
+        let key = h.get();
+        if let Some(r) = MEMO.with(|c| c.borrow().get(&key).cloned()) {
+            return r;
+        }
+        let r = std::rc::Rc::new(self.read(m));
+        MEMO.with(|c| {
+            let mut memo = c.borrow_mut();
+            if memo.len() >= MEMO_MAX {
+                memo.clear();
+            }
+            memo.insert(key, r.clone());
+        });
+        r
+    }
+
+    /// Every aspect each moment of a space mentions, by moment id (one reading pass).
+    fn aspects_by_moment<'a>(&'a self, space: &'a str) -> HashMap<&'a str, Vec<Asp>> {
+        let ctx = self.context_key(space);
+        self.in_space(space).map(|m| (m.id.as_str(), unique_aspects(&self.reading_in(m, ctx)))).collect()
+    }
+
+    /// Read a moment from scratch: split it into ideas and find the aspects each one mentions.
+    fn read(&self, m: &Moment) -> Vec<Seg> {
         let known: Vec<&Anchor> = self.anchors_in(&m.space).collect();
         let texts = segments(&m.text);
         let mut segs: Vec<Seg> = texts.into_iter().map(|t| Seg { part: crate::sort::classify(&t), text: t, aspects: Vec::new() }).collect();
@@ -718,15 +822,7 @@ impl Book {
 
     /// Every aspect a moment mentions, once.
     pub fn aspects_of(&self, m: &Moment) -> Vec<Asp> {
-        let mut out: Vec<Asp> = Vec::new();
-        for s in self.segs(m) {
-            for a in s.aspects {
-                if !out.iter().any(|b| b.key == a.key) {
-                    out.push(a);
-                }
-            }
-        }
-        out
+        unique_aspects(&self.reading(m))
     }
 
     /// The aspect a thought lives with: the one it settled with, if that still has a node.
@@ -760,8 +856,9 @@ impl Book {
     /// Which moments mention each aspect, per key, in a space.
     pub fn mentions(&self, space: &str) -> HashMap<String, Vec<String>> {
         let mut out: HashMap<String, Vec<String>> = HashMap::new();
+        let ctx = self.context_key(space);
         for m in self.in_space(space) {
-            for a in self.aspects_of(m) {
+            for a in unique_aspects(&self.reading_in(m, ctx)) {
                 out.entry(a.key).or_default().push(m.id.clone());
             }
         }
@@ -1020,8 +1117,9 @@ impl Book {
                 out.push(l);
             }
         };
-        let segs = self.segs(m);
-        let others: Vec<(&Moment, Vec<Asp>)> = self.in_space(&m.space).filter(|o| o.id != id).map(|o| (o, self.aspects_of(o))).collect();
+        let segs = self.reading(m);
+        let asp = self.aspects_by_moment(&m.space);
+        let others: Vec<(&Moment, &Vec<Asp>)> = self.in_space(&m.space).filter(|o| o.id != id).map(|o| (o, &asp[o.id.as_str()])).collect();
         for (i, s) in segs.iter().enumerate() {
             for a in &s.aspects {
                 for (o, oa) in &others {
@@ -1051,15 +1149,14 @@ impl Book {
                 if o.created <= m.created {
                     continue;
                 }
-                let osegs = self.segs(o);
-                for s in &osegs {
+                for s in self.reading(o).iter() {
                     let keys = self.because_keys(o, s, world);
                     if keys.is_empty() {
                         continue;
                     }
                     let best = self
                         .in_space(&m.space)
-                        .filter(|c| c.id != o.id && c.created < o.created && self.aspects_of(c).iter().any(|b| keys.contains(&b.key)))
+                        .filter(|c| c.id != o.id && c.created < o.created && asp[c.id.as_str()].iter().any(|b| keys.contains(&b.key)))
                         .max_by(|a, b| a.created.total_cmp(&b.created));
                     if best.is_some_and(|b| b.id == id) {
                         push(Link { other: o.id.clone(), kind: LinkKind::CauseTo, seg: None, yours: true }, &mut out);
@@ -1091,7 +1188,8 @@ impl Book {
             push(Link { other: o.id.clone(), kind: LinkKind::Scene, seg: None, yours: false }, &mut out);
         }
         // Links must point at moments that still exist.
-        out.retain(|l| self.get(&l.other).is_some());
+        let ids: HashSet<&str> = self.moments.iter().map(|o| o.id.as_str()).collect();
+        out.retain(|l| ids.contains(l.other.as_str()));
         out
     }
 
@@ -1378,52 +1476,6 @@ pub fn centroid(pts: &[Pt]) -> Pt {
     s * (1.0 / pts.len() as f64)
 }
 
-/* ---------- undo ---------- */
-
-/// Undo and redo over whole books (Dec 15 rule: everything is undoable, 200+ steps, kept across reloads).
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct Hist {
-    pub past: Vec<(Book, String, f64)>,
-    pub future: Vec<(Book, String, f64)>,
-}
-
-pub const HIST_MAX: usize = 240;
-
-impl Hist {
-    pub fn record(&mut self, before: Book, what: &str, at: f64) {
-        self.past.push((before, what.into(), at));
-        if self.past.len() > HIST_MAX {
-            self.past.remove(0);
-        }
-        self.future.clear();
-    }
-    /// Returns what was undone.
-    pub fn undo(&mut self, book: &mut Book) -> Option<String> {
-        let (b, what, at) = self.past.pop()?;
-        let now = std::mem::replace(book, b);
-        self.future.push((now, what.clone(), at));
-        Some(what)
-    }
-    pub fn redo(&mut self, book: &mut Book) -> Option<String> {
-        let (b, what, at) = self.future.pop()?;
-        let now = std::mem::replace(book, b);
-        self.past.push((now, what.clone(), at));
-        Some(what)
-    }
-    /// Steps, oldest first: (what, when).
-    pub fn steps(&self) -> Vec<(&str, f64)> {
-        self.past.iter().map(|(_, w, t)| (w.as_str(), *t)).collect()
-    }
-    /// Go back to just before step `i` (0 = the oldest kept).
-    pub fn back_to(&mut self, i: usize, book: &mut Book) {
-        while self.past.len() > i {
-            if self.undo(book).is_none() {
-                break;
-            }
-        }
-    }
-}
-
 /* ---------- what an aspect sheet shows (Markus approved Dec 19) ----------
 Two halves. Catching up: a quiet "Lately" line and open loops (to-dos that
 mention it). Remembering: what you have said it is ("loves her garden"), and
@@ -1589,8 +1641,8 @@ impl Book {
         let mut topics: Vec<Vec<(String, String)>> = Vec::new(); // per idea: (topic key, label)
         let segs_by_text: HashMap<String, Vec<Asp>> = self
             .in_space(space)
-            .flat_map(|m| self.segs(m))
-            .map(|s| (s.text.clone(), s.aspects.clone()))
+            .flat_map(|m| self.reading(m).as_ref().clone())
+            .map(|s| (s.text, s.aspects))
             .collect();
         for s in &said {
             let mut t: Vec<(String, String)> = Vec::new();

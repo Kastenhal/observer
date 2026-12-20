@@ -13,6 +13,7 @@ observer-core = { path = "../observer-core" }
 wasm-bindgen = "=0.2.130"
 js-sys = "0.3"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 serde-wasm-bindgen = "0.6"
 console_error_panic_hook = "0.1"
 
@@ -25,5 +26,5 @@ features = [
   "AddEventListenerOptions", "EventListenerOptions", "FocusOptions",
   "MediaQueryList", "VisualViewport", "Performance", "Storage", "StorageManager", "Navigator",
   "IdbFactory", "IdbOpenDbRequest", "IdbRequest", "IdbDatabase", "IdbTransaction",
-  "IdbObjectStore", "console", "HtmlCanvasElement", "CanvasRenderingContext2d", "Path2d", "CanvasGradient", "WebGlRenderingContext", "WebGlProgram", "WebGlShader", "WebGlBuffer", "WebGlUniformLocation", "Location", "DomStringList", "DomException", "IdbTransactionMode", "IdbVersionChangeEvent", "IdbObjectStoreParameters",
+  "IdbObjectStore", "IdbKeyRange", "console", "HtmlCanvasElement", "CanvasRenderingContext2d", "Path2d", "CanvasGradient", "WebGlRenderingContext", "WebGlProgram", "WebGlShader", "WebGlBuffer", "WebGlUniformLocation", "Location", "DomStringList", "DomException", "IdbTransactionMode", "IdbVersionChangeEvent", "IdbObjectStoreParameters",
 ]

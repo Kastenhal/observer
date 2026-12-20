@@ -13,7 +13,8 @@ A note app that stays on your phone. Press and hold anywhere for the hexagon whe
 
 | Where | What lives there (one place per concept) |
 | --- | --- |
-| `crates/observer-core/src/space.rs` | Spaces, moments (nodes), aspects that count, links, the still layout, Find, versions, undo, samples |
+| `crates/observer-core/src/space.rs` | Spaces, moments (nodes), aspects that count, links, the still layout, Find, versions, samples; each moment is read once and kept (`MEMO`) |
+| `crates/observer-core/src/history.rs` | Undo and redo: steps share one pool of nodes, and saving writes only what changed |
 | `crates/observer-core/src/aspects.rs` | Aspect kinds and the first-pass rules that spot names in your words |
 | `crates/observer-core/src/sort.rs` | Sentence split and each idea's part (Where, Did, Felt, Thought, To-do) |
 | `crates/observer-core/src/slots.rs` | What sits in each wheel slot (main, node and aspect wheels) |

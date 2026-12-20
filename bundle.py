@@ -16,7 +16,9 @@ html = html.replace('<title>Observer</title>', '<title>Observer prototype</title
 html = html.replace('<link rel="stylesheet" href="style.css">', '<style>\n' + css + '\n</style>')
 boot = ('<script type="module">\n' + glue +
         '\nconst b64 = "' + wasm + '";\n'
-        'const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));\n'
+        # Native base64 decoding where the browser has it (Safari 18.2+, Chrome 140+), a plain loop otherwise
+        # (Uint8Array.from with a callback per byte took tens of milliseconds at every launch).
+        'const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(b64) : (() => { const s = atob(b64), n = s.length, u = new Uint8Array(n); for (let i = 0; i < n; i++) u[i] = s.charCodeAt(i); return u; })();\n'
         '__wbg_init({ module_or_path: bytes });\n</script>')
 html = re.sub(r'<script type="module">.*?</script>', lambda m: boot, html, flags=re.S)
 out.write_text(html)
