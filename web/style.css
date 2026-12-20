@@ -215,8 +215,10 @@ button { font: inherit; color: inherit; }
 #world.swap { opacity: 0; }
 body.wheel-open #world { opacity: var(--w-dim, .7); }
 #lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
-#lines .ln { stroke: color-mix(in srgb, var(--ink) 14%, transparent); stroke-width: 1; transition: opacity .25s ease; }
-#world.focus #lines .ln { opacity: .25; }
+#lines .ln { stroke: color-mix(in srgb, var(--ink) 14%, transparent); stroke-width: 1; }
+/* Focus dims the lines as one group: one fade instead of one per line (Dec 20, speed). */
+#lines .base { transition: opacity .25s ease; }
+#world.focus #lines .base { opacity: .25; }
 #lines .fib line { stroke: var(--c); stroke-width: 1.6; stroke-linecap: round; opacity: .75; }
 #lines .fib .fc { stroke-dasharray: 5 4; }
 #lines .fib .fs { stroke-dasharray: 1 4; stroke-width: 2.2; }
@@ -245,7 +247,7 @@ body.wheel-open #world { opacity: var(--w-dim, .7); }
 .an { transition: opacity .35s ease, scale .45s var(--settle); }
 #world.focus .mo:not(.lit) { opacity: .16; }
 #world.focus .an:not(.lit) { opacity: .22; }
-@media (prefers-reduced-motion: reduce) { .mo, .an, #world, #lines .ln { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .mo, .an, #world, #lines .base { transition: none !important; } }
 
 /* Glass panels at the top: the new-node box, Find, naming a space. */
 #writer, #find, #namer {

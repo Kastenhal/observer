@@ -7,13 +7,15 @@
 //! - [`slots`]: the six numbered slots every wheel has, and what is plugged into them.
 //! - [`geom`]: the hexagon's shape and which direction a flick points.
 //! - [`wheel`]: the wheel's behavior: press, flick, lift, rest, pick, chain, back.
-//! - [`space`]: spaces, moments (nodes), aspects, links, the still layout, Find, undo.
+//! - [`space`]: spaces, moments (nodes), aspects, links, the still layout, Find.
+//! - [`history`]: undo and redo, and how they are saved a little at a time.
 //! - [`aspects`]: the device's own rules for spotting people, places and things in your words.
 //! - [`sort`]: splitting words into sentences and naming each idea's part (Where, Did, Felt...).
 //! - [`view`]: panning and zooming the canvas.
 
 pub mod aspects;
 pub mod geom;
+pub mod history;
 pub mod slots;
 pub mod space;
 pub mod sort;

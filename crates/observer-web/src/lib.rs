@@ -23,6 +23,7 @@ use dom::*;
 use observer_core::aspects::AKind;
 use observer_core::geom::{pt, wedge_d, ANG, DIR_NAMES};
 use observer_core::slots::{aspect_slots, build_wheel, main_slots, moment_slots, Action, Cell, Slots};
+use observer_core::history;
 use observer_core::space::{self, Book, Hist, LinkKind, Moment, SpaceKind, LIFE, SPACE_ICONS};
 use observer_core::view::{View, Viewport, MAX_ZOOM, MIN_ZOOM};
 use observer_core::wheel::{Effect, KeyOut, Phase, Wheel};
@@ -85,6 +86,14 @@ pub fn start() {
 }
 
 /* ---------- state ---------- */
+
+/// How the undo history was saved before Dec 20 (read once, then converted).
+#[derive(serde::Deserialize, Default)]
+struct WholeBooks {
+    past: Vec<(Book, String, f64)>,
+    #[serde(default)]
+    future: Vec<(Book, String, f64)>,
+}
 
 #[derive(Clone)]
 struct Ctx {
@@ -205,8 +214,18 @@ struct App {
 
     book: Book,
     hist: Hist,
+    /// The saved undo history has been read (it loads just after the first picture).
+    hist_loaded: bool,
+    /// Undos asked for before it was read.
+    undo_waiting: u32,
     loaded: bool,
     els: HashMap<String, HtmlElement>,
+    /// The markup each node on the page last got (by aspect key, or "m\u{1}" + moment id); only draw() writes it.
+    painted: HashMap<String, String>,
+    /// The lines' markup as last drawn.
+    lines_drawn: RefCell<String>,
+    /// The counter-zoom (--inv) as last set.
+    inv_drawn: RefCell<String>,
     an_els: HashMap<String, HtmlElement>,
     gliding: HashSet<String>,
     dot_press: Option<DotPress>,
@@ -256,24 +275,36 @@ fn ico(name: &str, size: f64) -> String {
     icons::ico(name, size)
 }
 
-fn when(ms: f64) -> String {
-    let d = js_sys::Date::new(&JsValue::from_f64(ms));
+/// A date formatter, made once: building one per call (as toLocaleString does) was the slowest part of drawing.
+fn date_format(weekday: &str, long: bool) -> js_sys::Intl::DateTimeFormat {
     let opts = js_sys::Object::new();
-    let _ = js_sys::Reflect::set(&opts, &"weekday".into(), &"long".into());
-    let _ = js_sys::Reflect::set(&opts, &"day".into(), &"numeric".into());
-    let _ = js_sys::Reflect::set(&opts, &"month".into(), &"long".into());
+    let _ = js_sys::Reflect::set(&opts, &"weekday".into(), &weekday.into());
+    if long {
+        let _ = js_sys::Reflect::set(&opts, &"day".into(), &"numeric".into());
+        let _ = js_sys::Reflect::set(&opts, &"month".into(), &"long".into());
+    }
     let _ = js_sys::Reflect::set(&opts, &"hour".into(), &"numeric".into());
     let _ = js_sys::Reflect::set(&opts, &"minute".into(), &"2-digit".into());
-    d.to_locale_string("default", &opts).as_string().unwrap_or_default()
+    js_sys::Intl::DateTimeFormat::new(&js_sys::Array::new(), &opts)
+}
+
+thread_local! {
+    static WHEN: (js_sys::Function, js_sys::Function) = (date_format("long", true).format(), date_format("short", false).format());
+}
+
+fn format_date(ms: f64, long: bool) -> String {
+    WHEN.with(|(l, s)| {
+        let f = if long { l } else { s };
+        f.call1(&JsValue::NULL, &js_sys::Date::new(&JsValue::from_f64(ms))).ok().and_then(|v| v.as_string()).unwrap_or_default()
+    })
+}
+
+fn when(ms: f64) -> String {
+    format_date(ms, true)
 }
 
 fn short_when(ms: f64) -> String {
-    let d = js_sys::Date::new(&JsValue::from_f64(ms));
-    let opts = js_sys::Object::new();
-    let _ = js_sys::Reflect::set(&opts, &"weekday".into(), &"short".into());
-    let _ = js_sys::Reflect::set(&opts, &"hour".into(), &"numeric".into());
-    let _ = js_sys::Reflect::set(&opts, &"minute".into(), &"2-digit".into());
-    d.to_locale_string("default", &opts).as_string().unwrap_or_default()
+    format_date(ms, false)
 }
 
 fn snippet(s: &str, n: usize) -> String {
@@ -339,8 +370,13 @@ impl App {
             no_tap_until: 0.0,
             book: Book::new(),
             hist: Hist::default(),
+            hist_loaded: false,
+            undo_waiting: 0,
             loaded: false,
             els: HashMap::new(),
+            painted: HashMap::new(),
+            lines_drawn: RefCell::new(String::new()),
+            inv_drawn: RefCell::new(String::new()),
             an_els: HashMap::new(),
             gliding: HashSet::new(),
             dot_press: None,
@@ -370,16 +406,14 @@ impl App {
                 Ok(db) => {
                     let db2 = db.clone();
                     app.db = Some(db);
-                    store::get_meta(&db2, "space-hist", |v| {
-                        with_app(move |app| {
-                            if let Ok(h) = serde_wasm_bindgen::from_value::<Hist>(v) {
-                                app.hist = h;
-                            }
-                        })
-                    });
                     let db3 = db2.clone();
                     store::get_meta(&db2, "space-book", move |v| {
-                        with_app(move |app| match serde_wasm_bindgen::from_value::<Book>(v) {
+                        // Saved as JSON text since Dec 20 (much faster both ways); older saves are objects.
+                        let book = match v.as_string() {
+                            Some(json) => serde_json::from_str::<Book>(&json).map_err(|e| e.to_string()),
+                            None => serde_wasm_bindgen::from_value::<Book>(v).map_err(|e| e.to_string()),
+                        };
+                        with_app(move |app| match book {
                             Ok(b) if !b.spaces.is_empty() => {
                                 app.book = b;
                                 // Today's aspect rules apply to what you already wrote.
@@ -387,6 +421,8 @@ impl App {
                                 app.book.upgrade_layout();
                                 app.loaded = true;
                                 app.show_space(true);
+                                // Undo history after the first picture: nobody undoes in the first frame.
+                                after(0.0, || with_app(|a| a.load_history()));
                             }
                             _ => {
                                 // First time in the workshop build: bring the earlier prototype's nodes into Life, then add samples.
@@ -409,10 +445,47 @@ impl App {
         let _ = window().navigator().storage().persist();
     }
 
+    /// Read the saved undo history (see observer_core::history), then keep any steps made meanwhile.
+    fn load_history(&mut self) {
+        let Some(db) = self.db.clone() else { return };
+        let db2 = db.clone();
+        store::get_prefixed(&db, history::KEY_PREFIX, move |saved| {
+            if saved.iter().any(|(k, _)| k == history::INDEX_KEY) {
+                return with_app(move |a| a.history_loaded(Hist::load(saved), false));
+            }
+            // Before Dec 20 the whole history was one value of whole books: bring it over once.
+            store::get_meta(&db2, "space-hist", |v| {
+                with_app(move |a| {
+                    let old = serde_wasm_bindgen::from_value::<WholeBooks>(v).unwrap_or_default();
+                    a.history_loaded(Hist::from_whole_books(old.past, old.future), true);
+                })
+            });
+        });
+    }
+
+    fn history_loaded(&mut self, saved: Hist, converted: bool) {
+        self.hist = Hist::after(saved, std::mem::take(&mut self.hist));
+        self.hist_loaded = true;
+        if converted {
+            if let Some(db) = &self.db {
+                store::write_batch(db, &[], &["space-hist".to_string()]);
+            }
+        }
+        self.persist_now();
+        for _ in 0..std::mem::take(&mut self.undo_waiting) {
+            self.undo();
+        }
+        if matches!(self.sheet, Some(Sheet::History)) {
+            self.render_sheet();
+        }
+    }
+
     fn migrate(&mut self, old: Vec<space::OldNote>) {
         let b = Book::from_old_notes(old, js_sys::Date::now());
         self.book = b;
         self.loaded = true;
+        // A brand-new book has no saved history to wait for.
+        self.hist_loaded = true;
         self.persist_now();
         self.show_space(true);
     }
@@ -474,17 +547,27 @@ impl App {
     fn persist_now(&mut self) {
         self.save_timer = 0;
         let Some(db) = &self.db else { return };
-        let ser = serde_wasm_bindgen::Serializer::json_compatible();
-        if let Ok(v) = serde::Serialize::serialize(&self.book, &ser) {
-            store::set_meta(db, "space-book", &v);
+        let mut put: Vec<(String, JsValue)> = Vec::new();
+        if let Ok(json) = serde_json::to_string(&self.book) {
+            put.push(("space-book".into(), JsValue::from_str(&json)));
         }
-        if let Ok(v) = serde::Serialize::serialize(&self.hist, &ser) {
-            store::set_meta(db, "space-hist", &v);
+        let mut delete = Vec::new();
+        // Until the saved history is in, its step list must not be overwritten by this session's alone.
+        if self.hist_loaded {
+            let c = self.hist.changes();
+            put.extend(c.put.into_iter().map(|(k, v)| (k, JsValue::from_str(&v))));
+            delete = c.delete;
         }
+        store::write_batch(db, &put, &delete);
     }
 
     fn undo(&mut self) {
         self.finish_writing();
+        if !self.hist_loaded && self.hist.steps().is_empty() {
+            // The saved history is still being read (a moment after launch): undo as soon as it is in.
+            self.undo_waiting += 1;
+            return;
+        }
         match self.hist.undo(&mut self.book) {
             Some(w) => {
                 self.after_history();
@@ -540,7 +623,12 @@ impl App {
     fn apply_view(&self) {
         let v = self.view;
         set_style(&self.world, "transform", &format!("translate({:.2}px, {:.2}px) scale({:.4})", v.x, v.y, v.k));
-        set_style(&self.world, "--inv", &format!("{:.4}", 1.0 / v.k));
+        // Every node reads --inv, so changing it restyles them all: only when the zoom really changed.
+        let inv = format!("{:.4}", 1.0 / v.k);
+        if *self.inv_drawn.borrow() != inv {
+            set_style(&self.world, "--inv", &inv);
+            *self.inv_drawn.borrow_mut() = inv;
+        }
     }
 
     fn animate_view(&mut self, to: View) {
@@ -699,6 +787,8 @@ impl App {
             }
             keep
         });
+        let (els, an_els) = (&self.els, &self.an_els);
+        self.painted.retain(|k, _| an_els.contains_key(k) || k.strip_prefix("m\u{1}").is_some_and(|id| els.contains_key(id)));
         let anchors: Vec<space::Anchor> = self.book.anchors_in(&here).cloned().collect();
         let counts: HashMap<String, usize> = self.book.mentions(&here).into_iter().map(|(k, v)| (k, v.len())).collect();
         for a in &anchors {
@@ -719,14 +809,19 @@ impl App {
                     b
                 }
             };
-            let _ = el.set_attribute("aria-label", &format!("{}: {}", a.kind.label(), space::shown(&a.name)));
-            el.set_inner_html(&ico(kind_icon(a.kind), 13.0));
-            set_style(&el, "--c", kind_colour(a.kind));
             // The more you mention it, the bigger it is drawn (a landmark).
             let n = counts.get(&a.key).copied().unwrap_or(2);
-            set_style(&el, "--big", &format!("{:.2}", 1.0 + ((n.saturating_sub(2)) as f64 * 0.06).min(0.6)));
-            set_style(&el, "left", &format!("{}px", a.x));
-            set_style(&el, "top", &format!("{}px", a.y));
+            let big = format!("{:.2}", 1.0 + ((n.saturating_sub(2)) as f64 * 0.06).min(0.6));
+            // Only touch the page where something changed: rewriting 1,000 unchanged nodes was most of a draw.
+            set_attr_if(&el, "aria-label", &format!("{}: {}", a.kind.label(), space::shown(&a.name)));
+            if self.painted.get(&a.key).map(String::as_str) != Some(kind_icon(a.kind)) {
+                el.set_inner_html(&ico(kind_icon(a.kind), 13.0));
+                self.painted.insert(a.key.clone(), kind_icon(a.kind).into());
+            }
+            set_style_if(&el, "--c", kind_colour(a.kind));
+            set_style_if(&el, "--big", &big);
+            set_style_if(&el, "left", &format!("{}px", a.x));
+            set_style_if(&el, "top", &format!("{}px", a.y));
         }
         let moments: Vec<Moment> = self.book.in_space(&here).cloned().collect();
         let open = match &self.sheet {
@@ -746,17 +841,21 @@ impl App {
                     b
                 }
             };
-            let count = self.book.segs(m).len();
-            let badge = if !m.seen && count > 0 { format!(r#"<span class="cnt" aria-hidden="true">{count}</span>"#) } else { String::new() };
-            el.set_inner_html(&badge);
-            let _ = el.set_attribute("aria-label", &format!("{}. {}", short_when(m.created), snippet(&m.text, 60)));
+            let count = if m.seen { 0 } else { self.book.segs(m).len() };
+            let badge = if count > 0 { format!(r#"<span class="cnt" aria-hidden="true">{count}</span>"#) } else { String::new() };
+            let key = format!("m\u{1}{}", m.id);
+            if self.painted.get(&key) != Some(&badge) {
+                el.set_inner_html(&badge);
+                self.painted.insert(key, badge);
+            }
+            set_attr_if(&el, "aria-label", &format!("{}. {}", short_when(m.created), snippet(&m.text, 60)));
             toggle(&el, "pinned", m.pinned);
             toggle(&el, "open", open.as_deref() == Some(m.id.as_str()));
             toggle(&el, "linking", self.linking.as_deref() == Some(m.id.as_str()));
             toggle(&el, "writing", self.writing.as_ref().is_some_and(|w| w.id == m.id));
             if !self.gliding.contains(&m.id) {
-                set_style(&el, "left", &format!("{}px", m.x));
-                set_style(&el, "top", &format!("{}px", m.y));
+                set_style_if(&el, "left", &format!("{}px", m.x));
+                set_style_if(&el, "top", &format!("{}px", m.y));
             }
         }
         toggle(&self.surface, "empty", moments.is_empty());
@@ -797,7 +896,10 @@ impl App {
             }
         }
         s += "</g>";
-        self.lines.set_inner_html(&s);
+        if *self.lines_drawn.borrow() != s {
+            self.lines.set_inner_html(&s);
+            *self.lines_drawn.borrow_mut() = s;
+        }
     }
 
     fn apply_focus(&self) {
@@ -2029,7 +2131,7 @@ impl App {
                 if rows.is_empty() {
                     rows = r#"<li class="none">No steps yet</li>"#.into();
                 }
-                let redo = if self.hist.future.is_empty() { String::new() } else { format!(r#"<button type="button" class="pill" data-do="redo">{} Redo</button>"#, ico("redo-2", 16.0)) };
+                let redo = if !self.hist.can_redo() { String::new() } else { format!(r#"<button type="button" class="pill" data-do="redo">{} Redo</button>"#, ico("redo-2", 16.0)) };
                 self.focus = None;
                 format!(r#"<div class="grab"></div><header class="sh-top">{}<h2>History</h2>{redo}{close}</header><ol class="hist">{rows}</ol>"#, ico("history", 18.0))
             }
