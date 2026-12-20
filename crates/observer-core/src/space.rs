@@ -28,23 +28,50 @@ pub const LIFE: &str = "life";
 pub const MAX_SPACES: usize = 5;
 /// An aspect becomes its own node once it comes up this many times in a space.
 pub const ANCHOR_AT: usize = 2;
-/// The still layout (see "layout: sunflowers" in Book): the golden angle, the first seat's
-/// distance from its aspect, how fast the spiral widens, and the least room between two thoughts.
-/// The current layout rules: 2 = sunflowers (Dec 19). Saves from before get one Tidy up.
-pub const LAYOUT: u32 = 2;
+/// The still layout (see "layout: electron shells" in Book).
+/// The current layout rules: 3 = electron shells (Dec 20). Saves from before get one Tidy up.
+pub const LAYOUT: u32 = 3;
+/// The golden angle: the search spiral that finds a free spot for a new aspect.
 const GOLDEN: f64 = 2.399_963_229_728_653;
-const SEAT_R0: f64 = 34.0;
-const SEAT_C: f64 = 15.0;
-const SEAT_GAP: f64 = 26.0;
-/// How many free seats a thought that names a second aspect may pick from (the one facing it wins).
-const FACE_CHOICES: usize = 3;
+/// Shell 1 sits this far from its aspect; each next shell this much further out.
+const SHELL_R1: f64 = 34.0;
+const SHELL_STEP: f64 = 30.0;
+/// The least room between two thoughts.
+const SEAT_GAP: f64 = 22.0;
 /// Gaps between two aspects' room: small when they share thoughts, wide when they share none.
 const GAP_NEAR: f64 = 36.0;
 const GAP_FAR: f64 = 80.0;
 
-/// The room an aspect keeps for its sunflower: its thoughts now, with space to grow by half.
+/// The radius of shell n (1 = innermost).
+pub fn shell_radius(n: usize) -> f64 {
+    SHELL_R1 + SHELL_STEP * (n.max(1) - 1) as f64
+}
+
+/// How many thoughts shell n holds: 2, 8, 18, 32 ... (2n², like electrons).
+fn shell_holds(n: usize) -> usize {
+    2 * n * n
+}
+
+/// Which shell a thought wants, by how much it is about its aspect: the share of its ideas that
+/// name the aspect, split between every aspect it names. All about it = shell 1.
+fn shell_for(relevance: f64) -> usize {
+    match relevance {
+        r if r >= 0.75 => 1,
+        r if r >= 0.4 => 2,
+        _ => 3,
+    }
+}
+
+/// The room an aspect keeps: the shells its thoughts need now, with space to grow by half,
+/// and never less than the three shells relevance can ask for, so atoms don't overlap.
 fn reach(n: usize) -> f64 {
-    SEAT_R0 + SEAT_C * ((n.max(2) as f64) * 1.5).sqrt()
+    let want = (n.max(2) as f64 * 1.5).ceil() as usize;
+    let (mut shells, mut held) = (3, shell_holds(1) + shell_holds(2) + shell_holds(3));
+    while held < want {
+        shells += 1;
+        held += shell_holds(shells);
+    }
+    shell_radius(shells) + 10.0
 }
 /// Icons a space can wear (line icons, Lucide names).
 pub const SPACE_ICONS: &[&str] = &["sun", "feather", "flame", "moon", "mountain", "waves", "leaf", "compass", "castle", "book-open", "globe", "shell"];
@@ -865,26 +892,25 @@ impl Book {
         out
     }
 
-    /* ---------- layout: sunflowers (Dec 19, second pass, first principles) ----------
+    /* ---------- layout: electron shells (Dec 20, Markus: "each node is an electron, aspects
+    are atoms, relevancy is what separates the shells") ----------
     What you need when you look at a space: (1) see what your life or world is made of at a
-    glance, (2) see which parts belong together, (3) find where a thought went by what it
-    mentions, (4) nothing ever shifts under you. The first Dec 19 layout put a thought between
-    ALL the aspects it mentions, so most thoughts floated in the gaps on long lines, nothing
-    looked like it belonged anywhere, and the space read as a tangle.
-    Now (after PhylloTrees, Neumann et al. 2006, and GMap's "clusters as countries"):
+    glance, (2) see which parts belong together, (3) see how much each thought is about its
+    aspect, (4) nothing ever shifts under you.
     - ONE HOME: a thought lives with the most specific aspect it names, the one you mention
-      least (Mum comes up everywhere; "the harbour" says more about this thought). This also
-      gives every aspect thoughts of its own instead of one big hub swallowing them all.
-    - SUNFLOWER: an aspect's thoughts fill seats on a sunflower spiral around it, oldest
-      closest, newest on the outside. A new thought takes the next free seat, so it never
-      pushes an older one: the cluster grows like rings in a tree, and its size shows how much
-      you talk about it. A thought that also names another aspect takes the free seat (of the
-      next three) that faces that aspect, so it leans toward it.
-    - LINES at rest: one short spoke from each thought to its home. Its other aspects show
-      when you open it (Connections), not as long lines across the space.
+      least (Mum comes up everywhere; "the harbour" says more about this thought), so every
+      aspect gets thoughts of its own.
+    - SHELLS: around its aspect (the nucleus) a thought takes a seat on a ring. Relevance (the
+      share of its ideas that name the aspect, split between every aspect it names) picks the
+      ring: all about it = shell 1, shared with one more = shell 2, with several = shell 3.
+      Shell n holds 2n² thoughts (2, 8, 18, 32); a full shell sends the thought one ring out.
+      On its ring it takes the free seat facing its other aspects, so it leans toward them.
+      A new thought takes a free seat and never pushes an older one.
+    - LINES at rest: faint shell rings plus one short spoke from each thought to its nucleus.
+      Its other aspects show when you open it (Connections).
     - DISTANCE MEANS SOMETHING: aspects that share thoughts sit side by side with a small gap;
-      aspects that share nothing keep a wide gap. Each aspect keeps room for its sunflower to grow.
-    - LOOSE THOUGHTS (no aspect) get their own sunflower below the landmarks.
+      aspects that share nothing keep a wide gap. Each keeps room for its shells to grow.
+    - LOOSE THOUGHTS (no aspect) sit on shells around an empty spot below the landmarks.
     Same standing rules: each thing settles once and stays still; zoom never moves anything;
     pinned or hand-moved things never move. Tidy up redoes a whole space, undoable. */
 
@@ -902,7 +928,7 @@ impl Book {
     }
 
     /// Where a new aspect goes: touching the aspects it shares thoughts with, a wide gap from the
-    /// rest, with room for its sunflower.
+    /// rest, with room for its shells.
     fn place_anchor(&self, space: &str, key: &str, mentions: &HashMap<String, Vec<String>>, skip: &str) -> Pt {
         let mine: HashSet<&String> = mentions.get(key).map(|v| v.iter().collect()).unwrap_or_default();
         let count = |k: &str| mentions.get(k).map_or(0, |v| v.len());
@@ -928,7 +954,7 @@ impl Book {
             if pts.is_empty() { Pt::ZERO } else { centroid(&pts) }
         };
         let theirs: Vec<Pt> = self.in_space(space).filter(|m| m.placed && m.id != skip && !mine.contains(&m.id)).map(|m| m.pos()).collect();
-        Self::spiral(target, |p| others.iter().all(|(o, d, _)| (*o - p).len() >= *d) && theirs.iter().all(|o| (*o - p).len() >= SEAT_R0))
+        Self::spiral(target, |p| others.iter().all(|(o, d, _)| (*o - p).len() >= *d) && theirs.iter().all(|o| (*o - p).len() >= SHELL_R1))
     }
 
     /// The one spot where thoughts with no aspect gather (fixed once per space, once there are landmarks).
@@ -993,8 +1019,8 @@ impl Book {
         }
     }
 
-    /// Settle a thought once (see the layout note above): a seat in its home aspect's sunflower,
-    /// or in the loose sunflower. An aspect mentioned for the second time gets its own node
+    /// Settle a thought once (see the layout note above): a seat on a shell of its home aspect,
+    /// or on the loose shells. An aspect mentioned for the second time gets its own node
     /// first. Pinned thoughts stay put. Returns where it settled.
     pub fn settle(&mut self, id: &str) -> Option<Pt> {
         let m = self.get(id)?.clone();
@@ -1018,12 +1044,13 @@ impl Book {
         let key = self.pick_home(&m, &mentions);
         let centre_of = |k: &str| self.anchor(&space, k).map(|a| a.pos());
         let others: Vec<Pt> = self.aspects_of(&m).iter().filter(|a| Some(&a.key) != key.as_ref()).filter_map(|a| centre_of(&a.key)).collect();
-        let (centre, inner) = match key.as_deref().and_then(centre_of) {
-            Some(home) => (home, SEAT_R0),
-            None => (self.loose_spot(&space), 0.0),
+        let centre = match key.as_deref().and_then(centre_of) {
+            Some(home) => home,
+            None => self.loose_spot(&space),
         };
         let toward = (!others.is_empty()).then(|| centroid(&others));
-        let home = self.seat(&space, id, centre, inner, toward);
+        let shell = shell_for(key.as_deref().map_or(1.0, |k| self.relevance(&m, k)));
+        let home = self.seat(&space, id, centre, shell, toward);
         let mm = self.get_mut(id)?;
         mm.x = home.x;
         mm.y = home.y;
@@ -1032,29 +1059,54 @@ impl Book {
         Some(home)
     }
 
-    /// The next free seat on the sunflower around `centre` (Vogel's spiral, seat i at radius
-    /// inner + SEAT_C * sqrt(i)). With `toward`, the free seat of the next few that faces it.
-    fn seat(&self, space: &str, skip: &str, centre: Pt, inner: f64, toward: Option<Pt>) -> Pt {
+    /// How much a thought is about one aspect (0..1): the share of its ideas that name it,
+    /// split between every aspect the thought names.
+    fn relevance(&self, m: &Moment, key: &str) -> f64 {
+        let segs = self.reading(m);
+        if segs.is_empty() {
+            return 1.0;
+        }
+        let about = segs.iter().filter(|s| s.aspects.iter().any(|a| a.key == key)).count() as f64 / segs.len() as f64;
+        about / unique_aspects(&segs).len().max(1) as f64
+    }
+
+    /// A free seat on shell `shell` around `centre`, or further out when it is full. Shell n has
+    /// 2n² evenly spaced seats; with `toward`, the free one facing it, else the first from the top.
+    fn seat(&self, space: &str, skip: &str, centre: Pt, shell: usize, toward: Option<Pt>) -> Pt {
         let others: Vec<Pt> = self.in_space(space).filter(|m| m.id != skip && m.placed).map(|m| m.pos()).collect();
         let anchors: Vec<Pt> = self.anchors_in(space).map(|a| a.pos()).collect();
-        let free = |p: Pt| others.iter().all(|o| (*o - p).len() >= SEAT_GAP) && anchors.iter().all(|o| (*o - p).len() >= SEAT_R0);
-        let mut found: Vec<Pt> = Vec::new();
-        for i in 0..4000 {
-            let r = inner + SEAT_C * (i as f64).sqrt();
-            let a = i as f64 * GOLDEN;
-            let p = Pt::new((centre.x + r * a.cos()).round(), (centre.y + r * a.sin()).round());
-            if free(p) {
-                found.push(p);
-                if toward.is_none() || found.len() == FACE_CHOICES {
-                    break;
-                }
+        let free = |p: Pt| others.iter().all(|o| (*o - p).len() >= SEAT_GAP) && anchors.iter().all(|o| (*o - p).len() >= SHELL_R1 - 1.0);
+        for n in shell..shell + 40 {
+            let (r, k) = (shell_radius(n), shell_holds(n));
+            // Each shell turns a little, so seats don't line up ring to ring.
+            let turn = n as f64 * 0.5;
+            let seats = (0..k).map(|i| {
+                let a = -std::f64::consts::FRAC_PI_2 + turn + i as f64 * std::f64::consts::TAU / k as f64;
+                Pt::new((centre.x + r * a.cos()).round(), (centre.y + r * a.sin()).round())
+            });
+            let pick = match toward {
+                Some(t) => seats.filter(|p| free(*p)).min_by(|a, b| (*a - t).len().total_cmp(&(*b - t).len())),
+                None => seats.into_iter().find(|p| free(*p)),
+            };
+            if let Some(p) = pick {
+                return p;
             }
         }
-        match toward {
-            Some(t) => found.into_iter().min_by(|a, b| (*a - t).len().total_cmp(&(*b - t).len())),
-            None => found.into_iter().next(),
+        centre
+    }
+
+    /// The shell rings to draw: for each aspect, every ring out to its outermost thought.
+    pub fn shells(&self, space: &str) -> Vec<(Pt, f64)> {
+        let mut out = Vec::new();
+        for a in self.anchors_in(space) {
+            let far = self.in_space(space).filter(|m| m.home.as_deref() == Some(&a.key)).map(|m| (m.pos() - a.pos()).len()).fold(0.0, f64::max);
+            if far <= 0.0 {
+                continue;
+            }
+            let outer = ((far - SHELL_R1) / SHELL_STEP).round().max(0.0) as usize + 1;
+            out.extend((1..=outer).map(|n| (a.pos(), shell_radius(n))));
         }
-        .unwrap_or(centre)
+        out
     }
 
     /// Aspect nodes nothing mentions any more (after a trash) go away.
@@ -1876,7 +1928,7 @@ mod tests {
     }
 
     #[test]
-    fn each_thought_lives_with_one_aspect_in_its_sunflower() {
+    fn each_thought_lives_with_one_aspect_on_a_shell() {
         let b = book();
         for sp in [LIFE, "s-sela"] {
             let men = b.mentions(sp);
@@ -1885,14 +1937,37 @@ mod tests {
                 // Home = the aspect it names that you mention least.
                 let least = b.aspects_of(m).iter().filter(|a| b.anchor(sp, &a.key).is_some()).map(|a| men[&a.key].len()).min().unwrap();
                 assert_eq!(men[&home.key].len(), least, "{}", m.id);
-                // Close to home, closer than to any other aspect.
+                // On one of its home's shells, closer to home than to any other aspect.
                 let d = (m.pos() - home.pos()).len();
-                assert!(d >= SEAT_R0 - 1.0 && d < reach(men[&home.key].len()) + SEAT_C, "{} is {d} from home", m.id);
-                for o in b.anchors_in(sp).filter(|o| o.key != home.key) {
-                    assert!((m.pos() - o.pos()).len() > d, "{} sits nearer {} than its home", m.id, o.key);
+                assert!((1..12).any(|n| (d - shell_radius(n)).abs() < 1.5), "{} is {d} from home, between shells", m.id);
+                let named: Vec<String> = b.aspects_of(m).into_iter().map(|a| a.key).collect();
+                for o in b.anchors_in(sp).filter(|o| o.key != home.key && !named.contains(&o.key)) {
+                    assert!((m.pos() - o.pos()).len() > d, "{} sits nearer {}, which it never names, than its home", m.id, o.key);
                 }
             }
         }
+    }
+
+    #[test]
+    fn more_relevant_thoughts_sit_on_inner_shells() {
+        assert_eq!((shell_holds(1), shell_holds(2), shell_holds(3)), (2, 8, 18));
+        assert_eq!((shell_for(1.0), shell_for(0.5), shell_for(0.34), shell_for(0.1)), (1, 2, 3, 3));
+        let mut b = Book::new();
+        let mk = |b: &mut Book, id: &str, t: f64, text: &str| {
+            b.moments.push(Moment { id: id.into(), space: LIFE.into(), created: t, text: text.into(), versions: vec![], x: 0.0, y: 0.0, placed: false, pinned: false, seen: false, recording: false, given: vec![], links: vec![], causes: vec![], from: None, home: None, sample: false });
+            b.settle(id);
+        };
+        mk(&mut b, "a", 1.0, "Coffee with Anna.");
+        mk(&mut b, "b", 2.0, "Called Anna.");
+        mk(&mut b, "c", 3.0, "Met Anna and Jonas at the harbour.");
+        mk(&mut b, "d", 4.0, "Lunch with Anna.");
+        mk(&mut b, "e", 5.0, "Walked with Anna.");
+        let anna = b.anchor(LIFE, "anna").expect("Anna is an aspect").pos();
+        let d = |b: &Book, id: &str| (b.get(id).unwrap().pos() - anna).len();
+        assert!((d(&b, "b") - shell_radius(1)).abs() < 1.5, "all about Anna: shell 1");
+        assert!(d(&b, "c") > shell_radius(2) - 1.5, "Anna among others: further out");
+        assert!((d(&b, "e") - shell_radius(2)).abs() < 1.5, "shell 1 holds 2, so the next goes one ring out");
+        assert!(!b.shells(LIFE).is_empty());
     }
 
     #[test]

@@ -217,6 +217,7 @@ button { font: inherit; color: inherit; }
 body.wheel-open #world { opacity: var(--w-dim, .7); }
 #lines { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 #lines .ln { stroke: color-mix(in srgb, var(--ink) 14%, transparent); stroke-width: 1; }
+#lines .sh { fill: none; stroke: color-mix(in srgb, var(--ink) 9%, transparent); stroke-width: 1; }
 /* Focus dims the lines as one group: one fade instead of one per line (Dec 20, speed). */
 #lines .base { transition: opacity .25s ease; }
 #world.focus #lines .base { opacity: .25; }
