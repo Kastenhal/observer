@@ -30,7 +30,7 @@ pub const MAX_SPACES: usize = 5;
 pub const ANCHOR_AT: usize = 2;
 /// The still layout (see "layout: electron shells" in Book).
 /// The current layout rules: 4 = electron shells, spaced out (Dec 20). Saves from before get one Tidy up.
-pub const LAYOUT: u32 = 5;
+pub const LAYOUT: u32 = 6;
 /// The golden angle: the search spiral that finds a free spot for a new aspect.
 const GOLDEN: f64 = 2.399_963_229_728_653;
 /// Shell 1 sits this far from its aspect; each next shell this much further out.
@@ -274,8 +274,8 @@ fn unique_aspects(segs: &[Seg]) -> Vec<Asp> {
     out
 }
 
-/// Words that say WHEN something happened ("Sunday", "June", "the weekend"): never what a
-/// thought is about, so never its home while it names anything else.
+/// Words that say WHEN something happened ("Sunday", "June", "the weekend"). Never aspects
+/// (Dec 20, Markus): when is a node's time, not what it is about. A person called June stays.
 const WHEN: &[&str] = &[
     "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "weekend", "weekday", "today", "tonight",
     "tomorrow", "yesterday", "january", "february", "march", "april", "june", "july", "august", "september",
@@ -830,7 +830,7 @@ impl Book {
                     a.kind = t.kind;
                 }
             }
-            if self.removed.iter().any(|(sp, k)| *sp == space && *k == a.key) {
+            if self.removed.iter().any(|(sp, k)| *sp == space && *k == a.key) || (a.kind != AKind::Person && is_when(&a.key)) {
                 return;
             }
             // An aspect node's name and kind win (you may have renamed it or changed its kind).
@@ -904,7 +904,7 @@ impl Book {
         let text = m.text.to_lowercase();
         let named_at = |a: &Asp| text.find(a.key.as_str()).unwrap_or(usize::MAX);
         asps.iter()
-            .min_by_key(|a| (is_when(&a.key), std::cmp::Reverse(sentences_about(&m.text, &asps, &a.key)), named_at(a)))
+            .min_by_key(|a| (std::cmp::Reverse(sentences_about(&m.text, &asps, &a.key)), named_at(a)))
             .map(|a| a.key.clone())
     }
 
@@ -938,10 +938,10 @@ impl Book {
     glance, (2) see which parts belong together, (3) see how much each thought is about its
     aspect, (4) nothing ever shifts under you.
     - ONE HOME (Dec 20, Markus: a harbour/Jonas/Sunday thought landed on Sunday): a thought
-      lives with what it is mainly about. In order: (1) never a WHEN word (Sunday, June, the
-      weekend: that is when it happened, not what about); (2) the aspect most of its sentences are
-      about, counting "he/she/they" right after a person as that person; (3) on a tie, the one
-      you named first, since people lead with what they mean to talk about.
+      lives with what it is mainly about: (1) the aspect most of its sentences are about,
+      counting "he/she/they" right after a person as that person; (2) on a tie, the one you
+      named first, since people lead with what they mean to talk about. Days, months and
+      seasons are never aspects at all (see WHEN): when is the node's time.
     - SHELLS: around its aspect (the nucleus) a thought takes a seat on a ring. Relevance (the
       share of its ideas that name the aspect, split between every aspect it names) picks the
       ring: all about it = shell 1, shared with one more = shell 2, with several = shell 3.
@@ -1534,8 +1534,8 @@ impl Book {
             ("s-l8", 3.0 * day + 12.5 * hr, "Sketching at lunch again. I feel lighter when I draw, and then I want to run.", vec![f("sketching", Activity), f("run", Activity)], false),
             ("s-l9", 3.0 * day + 13.0 * hr, "I should visit mum this weekend and bring Jonas.", vec![f("mum", Person), f("Jonas", Person)], false),
             ("s-l10", 3.0 * day + 19.0 * hr, "Mum loves her garden. She showed me every tomato plant on a video call.", vec![f("mum", Person), f("garden", Place)], false),
-            ("s-l11", 4.0 * day + 9.0 * hr, "Mum's knee is sore again, so Sunday lunch moves to her place.", vec![f("mum", Person), f("Sunday", Topic)], true),
-            ("s-l12", 4.0 * day + 9.5 * hr, "Remind me to bring mum the seeds on Sunday.", vec![f("mum", Person), f("Sunday", Topic)], false),
+            ("s-l11", 4.0 * day + 9.0 * hr, "Mum's knee is sore again, so Sunday lunch moves to her place.", vec![f("mum", Person)], true),
+            ("s-l12", 4.0 * day + 9.5 * hr, "Remind me to bring mum the seeds on Sunday.", vec![f("mum", Person)], false),
         ];
         let mut n = 0;
         for (id, at, text, given, rec) in life {
@@ -1829,10 +1829,10 @@ mod tests {
         assert!(keys.contains(&"life:work".to_string()), "job and work are one aspect: {keys:?}");
         assert!(keys.contains(&"s-sela:order".to_string()) && keys.contains(&"life:mum".to_string()));
         // Your corrections stick, and undo with the book.
-        b.remove_aspect(LIFE, "sunday");
-        assert!(b.anchor(LIFE, "sunday").is_none());
-        let m = b.get("s-l12").unwrap().clone();
-        assert!(!b.aspects_of(&m).iter().any(|a| a.key == "sunday"), "never comes back");
+        b.remove_aspect(LIFE, "sketching");
+        assert!(b.anchor(LIFE, "sketching").is_none());
+        let m = b.get("s-l8").unwrap().clone();
+        assert!(!b.aspects_of(&m).iter().any(|a| a.key == "sketching"), "never comes back");
         b.merge_aspect(LIFE, "harbour", "beach");
         let m = b.get("s-l1").unwrap().clone();
         assert!(b.aspects_of(&m).iter().any(|a| a.key == "beach") && !b.aspects_of(&m).iter().any(|a| a.key == "harbour"));
@@ -1953,8 +1953,8 @@ mod tests {
     fn landmarks_sit_by_what_they_share() {
         let mut b = book();
         let d = |b: &Book, x: &str, y: &str| (b.anchor(LIFE, x).unwrap().pos() - b.anchor(LIFE, y).unwrap().pos()).len();
-        // Mum shares moments with Sunday and Jonas, none with Running.
-        assert!(d(&b, "mum", "sunday") < d(&b, "mum", "running"), "related aspects sit together");
+        // Mum shares moments with Jonas, none with Running.
+        assert!(d(&b, "mum", "jonas") < d(&b, "mum", "running"), "related aspects sit together");
         // Tidy up keeps pinned moments and hand-moved aspects where they are.
         let pin = b.get("s-l3").unwrap().pos();
         b.get_mut("s-l3").unwrap().pinned = true;
@@ -1988,15 +1988,16 @@ mod tests {
             b.settle(id);
             b.get(id).unwrap().home.clone().unwrap_or_default()
         };
-        // A day is when it happened, not what it is about (Markus's harbour/Jonas/Sunday node).
+        // A day is when it happened, never an aspect (Markus's harbour/Jonas/Sunday node).
         assert_eq!(home(&mut b, "a", "Went to the harbour with Jonas on Sunday."), "harbour");
+        assert!(b.anchors.iter().all(|a| a.key != "sunday"));
         // Named first wins a tie; most ideas win over named first.
         assert_eq!(home(&mut b, "b", "Jonas came by the harbour."), "jonas");
         assert_eq!(home(&mut b, "c", "Walked to the harbour with mum. She loved the boats. Mum wants to go again."), "mum");
         // "He" right after a person counts for that person.
         assert_eq!(home(&mut b, "d", "The harbour with Jonas. He is nervous about the new job. He starts Monday."), "jonas");
-        // A day alone is still a home.
-        assert_eq!(home(&mut b, "e", "Sunday lunch was lovely. Sunday again next week."), "sunday");
+        // A day alone makes no home: the node stays loose.
+        assert_eq!(home(&mut b, "e", "Sunday lunch was lovely. Sunday again next week."), "");
     }
 
     #[test]
