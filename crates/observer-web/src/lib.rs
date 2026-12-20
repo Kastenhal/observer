@@ -384,6 +384,7 @@ impl App {
                                 app.book = b;
                                 // Today's aspect rules apply to what you already wrote.
                                 app.book.refresh_anchors();
+                                app.book.upgrade_layout();
                                 app.loaded = true;
                                 app.show_space(true);
                             }
@@ -763,7 +764,7 @@ impl App {
         self.apply_focus();
     }
 
-    /// Faint lines from each moment to the aspect nodes it mentions: the chain of thoughts, at rest.
+    /// At rest, one faint spoke from each moment to its home aspect (see the layout note in core).
     fn draw_lines(&self) {
         let here = &self.book.current;
         let mut s = String::from(r#"<g class="base">"#);
@@ -771,18 +772,11 @@ impl App {
             if self.gliding.contains(&m.id) || self.writing.as_ref().is_some_and(|w| w.id == m.id) {
                 continue;
             }
-            for a in self.book.aspects_of(m) {
-                if let Some(an) = self.book.anchor(here, &a.key) {
-                    s += &format!(
-                        r#"<line class="ln" data-id="{}" data-key="{}" x1="{}" y1="{}" x2="{}" y2="{}" vector-effect="non-scaling-stroke"/>"#,
-                        esc(&m.id),
-                        esc(&a.key),
-                        m.x,
-                        m.y,
-                        an.x,
-                        an.y
-                    );
-                }
+            if let Some(an) = self.book.home_of(m) {
+                s += &format!(
+                    r#"<line class="ln" x1="{}" y1="{}" x2="{}" y2="{}" vector-effect="non-scaling-stroke"/>"#,
+                    m.x, m.y, an.x, an.y
+                );
             }
         }
         s += "</g><g class=\"fib\">";
@@ -1790,6 +1784,7 @@ impl App {
             links: Vec::new(),
             causes: Vec::new(),
             from: None,
+            home: None,
             sample: false,
         });
         let panel = create("div");
