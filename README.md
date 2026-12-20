@@ -2,6 +2,8 @@
 
 Nodes are loose thoughts; Observer connects loose thoughts.
 
+Developed by **Somuh**.
+
 A note app that stays on your phone. Press and hold anywhere for the hexagon wheel: New node, Spaces, Find, Undo and history. Observer splits what you say into ideas, finds the people, places and things they mention, and links them. Each space (your life, or a world you are building) is its own canvas.
 
 - **Use it:** open the app link in Safari on iPhone, then Share › Add to Home Screen. It works offline.

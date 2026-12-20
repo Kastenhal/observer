@@ -16,7 +16,7 @@ html = html.replace('<title>Observer prototype</title>', head, 1)
 html = html.replace('</body>', '<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>\n</body>', 1)
 (out / 'index.html').write_text(html)
 (out / 'manifest.webmanifest').write_text(json.dumps({
-    "name": "Observer", "short_name": "Observer", "start_url": "./", "scope": "./", "display": "standalone",
+    "name": "Observer", "short_name": "Observer", "description": "Observer by Somuh: loose thoughts, connected. Your notes stay on your device.", "start_url": "./", "scope": "./", "display": "standalone",
     "background_color": "#fefefd", "theme_color": "#fefefd",
     "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png"}, {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}, indent=1))
 (out / 'sw.js').write_text(f'''// Observer works offline: everything it needs is these few files, kept on the phone.

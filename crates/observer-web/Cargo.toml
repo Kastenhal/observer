@@ -2,6 +2,7 @@
 name = "observer-web"
 description = "Observer in the browser: draws the canvas, the wheel and notes, and saves to IndexedDB."
 version.workspace = true
+authors.workspace = true
 edition.workspace = true
 license.workspace = true
 

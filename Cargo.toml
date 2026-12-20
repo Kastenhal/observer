@@ -5,6 +5,7 @@ members = ["crates/observer-core", "crates/observer-web"]
 [workspace.package]
 edition = "2021"
 version = "0.1.0"
+authors = ["Somuh"]
 license = "UNLICENSED"
 
 [profile.release]

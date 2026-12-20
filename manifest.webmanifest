@@ -1,6 +1,7 @@
 {
  "name": "Observer",
  "short_name": "Observer",
+ "description": "Observer by Somuh: loose thoughts, connected. Your notes stay on your device.",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
