@@ -226,8 +226,10 @@ struct App {
     lines_drawn: RefCell<String>,
     /// The counter-zoom (--inv) as last set.
     inv_drawn: RefCell<String>,
-    /// The zoomed-out shape: the atoms it was traced from, and its SVG path (tracing is the slow part).
-    blob: RefCell<(Vec<(Pt, f64)>, String)>,
+    /// The zoomed-out shape: the atoms it was traced from, and its outlines (tracing is the slow part).
+    blob: RefCell<(Vec<(Pt, f64)>, Vec<Vec<Pt>>)>,
+    /// The zoomed-out shape as last set: which outlines and atoms were on screen, and the markup.
+    far_drawn: RefCell<(Vec<usize>, String)>,
     an_els: HashMap<String, HtmlElement>,
     gliding: HashSet<String>,
     dot_press: Option<DotPress>,
@@ -265,6 +267,8 @@ fn kind_colour(k: AKind) -> &'static str {
 
 /// Below this zoom, thoughts hide and the aspects become one organic shape (Markus, Dec 20).
 const FAR_ZOOM: f64 = 0.3;
+/// How far an aspect's colour reaches inside the zoomed-out shape, in atom radii.
+const TINT_REACH: f64 = 1.8;
 
 fn kind_icon(k: AKind) -> &'static str {
     match k {
@@ -382,7 +386,8 @@ impl App {
             painted: HashMap::new(),
             lines_drawn: RefCell::new(String::new()),
             inv_drawn: RefCell::new(String::new()),
-            blob: RefCell::new((Vec::new(), String::new())),
+            blob: RefCell::new((Vec::new(), Vec::new())),
+            far_drawn: RefCell::new((Vec::new(), String::new())),
             an_els: HashMap::new(),
             gliding: HashSet::new(),
             dot_press: None,
@@ -637,6 +642,7 @@ impl App {
             // Zoomed out far enough that atoms would crowd: thoughts hide, aspects melt into one shape.
             toggle(&self.world, "far", v.k < FAR_ZOOM);
         }
+        self.redraw_far();
     }
 
     fn animate_view(&mut self, to: View) {
@@ -867,16 +873,80 @@ impl App {
         self.apply_focus();
     }
 
+    /// What of the zoomed-out shape is on screen: outline indices, then usize::MAX, then atom
+    /// indices. Empty when not zoomed out. Cheap, so it runs on every pan frame.
+    fn far_visible(&self) -> Vec<usize> {
+        if self.view.k >= FAR_ZOOM {
+            return Vec::new();
+        }
+        let (vp, v) = (Self::viewport(), self.view);
+        // The screen in canvas units, with a margin so a pan doesn't show an edge before the redraw.
+        let pad = vp.width.max(vp.height) * 0.25;
+        let lo = Pt::new((vp.left - pad - v.x) / v.k, (vp.top - pad - v.y) / v.k);
+        let hi = Pt::new((vp.left + vp.width + pad - v.x) / v.k, (vp.top + vp.height + pad - v.y) / v.k);
+        let blob = self.blob.borrow();
+        let mut out: Vec<usize> = (0..blob.1.len()).filter(|i| observer_core::blob::on_screen(&blob.1[*i], lo, hi)).collect();
+        if out.is_empty() {
+            return out;
+        }
+        out.push(usize::MAX);
+        out.extend((0..blob.0.len()).filter(|i| {
+            let (c, r) = (blob.0[*i].0, blob.0[*i].1 * TINT_REACH);
+            c.x + r >= lo.x && c.x - r <= hi.x && c.y + r >= lo.y && c.y - r <= hi.y
+        }));
+        out
+    }
+
+    /// The zoomed-out shape, only the part on screen: one smooth outline, filled with each aspect's
+    /// colour fading out from where it sits, so the colours blend by position inside the shape.
+    fn far_markup(&self, visible: &[usize]) -> String {
+        let Some(cut) = visible.iter().position(|i| *i == usize::MAX) else { return String::new() };
+        let blob = self.blob.borrow();
+        let d = observer_core::blob::svg_path(visible[..cut].iter().map(|i| &blob.1[*i]));
+        let anchors: Vec<&space::Anchor> = self.book.anchors_in(&self.book.current).collect();
+        let mut s = String::from("<defs>");
+        for k in [AKind::Person, AKind::Place, AKind::Thing, AKind::Activity, AKind::Topic] {
+            s += &format!(
+                r#"<radialGradient id="tint-{0}"><stop offset="0" style="stop-color:{1};stop-opacity:.75"/><stop offset="1" style="stop-color:{1};stop-opacity:0"/></radialGradient>"#,
+                k.label(),
+                kind_colour(k)
+            );
+        }
+        s += &format!(r#"<clipPath id="far-clip"><path d="{d}"/></clipPath></defs><g class="tint" clip-path="url(#far-clip)">"#);
+        for i in &visible[cut + 1..] {
+            let ((c, r), Some(a)) = (blob.0[*i], anchors.get(*i)) else { continue };
+            s += &format!(r#"<circle cx="{}" cy="{}" r="{:.0}" fill="url(#tint-{})"/>"#, c.x, c.y, r * TINT_REACH, a.kind.label());
+        }
+        s += &format!(r#"</g><path class="blob" d="{d}" vector-effect="non-scaling-stroke"/>"#);
+        s
+    }
+
+    /// Follow the view with the zoomed-out shape, touching the page only when what is on screen changes.
+    fn redraw_far(&self) {
+        let vis = self.far_visible();
+        if self.far_drawn.borrow().0 == vis {
+            return;
+        }
+        let far = self.far_markup(&vis);
+        if let Ok(Some(g)) = self.lines.query_selector(".farg") {
+            g.set_inner_html(&far);
+        }
+        *self.far_drawn.borrow_mut() = (vis, far);
+    }
+
     /// At rest, each aspect's shell rings and one faint spoke from each moment to its home
     /// aspect (see the layout note in core).
     fn draw_lines(&self) {
         let here = &self.book.current;
         let atoms = self.book.atoms(here);
         if self.blob.borrow().0 != atoms {
-            let d = observer_core::blob::svg_path(&observer_core::blob::outline(&atoms));
-            *self.blob.borrow_mut() = (atoms, d);
+            let loops = observer_core::blob::outline(&atoms);
+            *self.blob.borrow_mut() = (atoms, loops);
         }
-        let mut s = format!(r#"<path class="blob" d="{}" vector-effect="non-scaling-stroke"/><g class="base">"#, self.blob.borrow().1);
+        let vis = self.far_visible();
+        let far = self.far_markup(&vis);
+        let mut s = format!(r#"<g class="farg">{far}</g><g class="base">"#);
+        *self.far_drawn.borrow_mut() = (vis, far);
         for (c, r) in self.book.shells(here) {
             s += &format!(r#"<circle class="sh" cx="{}" cy="{}" r="{}" vector-effect="non-scaling-stroke"/>"#, c.x, c.y, r);
         }
