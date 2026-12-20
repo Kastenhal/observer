@@ -10,8 +10,8 @@ use crate::Pt;
 use std::collections::HashMap;
 
 /// Grid step for tracing, in canvas units, and how many times corners are cut.
-const STEP: f64 = 8.0;
-const SMOOTH: usize = 3;
+const STEP: f64 = 6.0;
+const SMOOTH: usize = 4;
 
 fn field(circles: &[(Pt, f64)], p: Pt) -> f64 {
     circles
@@ -119,12 +119,29 @@ fn smooth(mut pts: Vec<Pt>) -> Vec<Pt> {
     pts
 }
 
-/// An outline as an SVG path (closed), rounded to whole canvas units.
-pub fn svg_path(loops: &[Vec<Pt>]) -> String {
+/// Does this outline reach into the box from `lo` to `hi` (canvas units)? Only shapes on screen
+/// are drawn (Markus, Dec 20).
+pub fn on_screen(l: &[Pt], lo: Pt, hi: Pt) -> bool {
+    let (mut a, mut b) = (Pt::new(f64::MAX, f64::MAX), Pt::new(f64::MIN, f64::MIN));
+    for p in l {
+        a = Pt::new(a.x.min(p.x), a.y.min(p.y));
+        b = Pt::new(b.x.max(p.x), b.y.max(p.y));
+    }
+    a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y
+}
+
+/// The outlines (of these) that are on screen, as one SVG path (closed), rounded to whole canvas units.
+pub fn svg_path<'a>(loops: impl IntoIterator<Item = &'a Vec<Pt>>) -> String {
     let mut d = String::new();
     for l in loops {
-        for (k, p) in l.iter().enumerate() {
-            d += &format!("{}{:.0} {:.0}", if k == 0 { "M" } else { "L" }, p.x, p.y);
+        let mut last = (i64::MIN, i64::MIN);
+        for p in l {
+            let q = (p.x.round() as i64, p.y.round() as i64);
+            if q == last {
+                continue; // the same whole unit as the point before: no need to send it
+            }
+            d += &format!("{}{} {}", if last.0 == i64::MIN { "M" } else { "L" }, q.0, q.1);
+            last = q;
         }
         d += "Z";
     }
@@ -160,5 +177,8 @@ mod tests {
         assert_eq!(far.len(), 2, "far atoms stay their own shapes");
         assert!(outline(&[]).is_empty());
         assert!(svg_path(&far).matches('Z').count() == 2);
+        // Only what is on screen: the box around the left atom sees one shape, not the right one.
+        let (lo, hi) = (Pt::new(-100.0, -100.0), Pt::new(100.0, 100.0));
+        assert_eq!(svg_path(far.iter().filter(|l| on_screen(l, lo, hi))).matches('Z').count(), 1);
     }
 }
