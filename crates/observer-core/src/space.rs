@@ -30,7 +30,7 @@ pub const MAX_SPACES: usize = 5;
 pub const ANCHOR_AT: usize = 2;
 /// The still layout (see "layout: electron shells" in Book).
 /// The current layout rules: 4 = electron shells, spaced out (Dec 20). Saves from before get one Tidy up.
-pub const LAYOUT: u32 = 4;
+pub const LAYOUT: u32 = 5;
 /// The golden angle: the search spiral that finds a free spot for a new aspect.
 const GOLDEN: f64 = 2.399_963_229_728_653;
 /// Shell 1 sits this far from its aspect; each next shell this much further out.
@@ -273,6 +273,44 @@ fn unique_aspects(segs: &[Seg]) -> Vec<Asp> {
     }
     out
 }
+
+/// Words that say WHEN something happened ("Sunday", "June", "the weekend"): never what a
+/// thought is about, so never its home while it names anything else.
+const WHEN: &[&str] = &[
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "weekend", "weekday", "today", "tonight",
+    "tomorrow", "yesterday", "january", "february", "march", "april", "june", "july", "august", "september",
+    "october", "november", "december", "spring", "summer", "autumn", "winter",
+];
+
+fn is_when(key: &str) -> bool {
+    WHEN.contains(&key.trim_start_matches("the ").trim_end_matches('s'))
+}
+
+/// How many of a thought's sentences are about an aspect: the ones that name it, and for a
+/// person, the ones after it that only say he, she or they ("Coffee with Jonas. He is nervous.").
+fn sentences_about(text: &str, asps: &[Asp], key: &str) -> usize {
+    let words = |t: &str| t.split(|c: char| !c.is_alphanumeric() && c != '\'').map(str::to_lowercase).filter(|w| !w.is_empty()).collect::<Vec<_>>();
+    let names = |ws: &[String], a: &Asp| {
+        let k = words(&a.key);
+        !k.is_empty() && ws.windows(k.len()).any(|w| w.iter().zip(&k).all(|(x, y)| x == y || x.strip_suffix("'s") == Some(y)))
+    };
+    let mut last_person: Option<&str> = None;
+    let mut n = 0;
+    for sentence in text.split(['.', '!', '?', '\n']).filter(|t| !t.trim().is_empty()) {
+        let ws = words(sentence);
+        let people: Vec<&Asp> = asps.iter().filter(|a| a.kind == AKind::Person && names(&ws, a)).collect();
+        let refers = people.is_empty() && last_person == Some(key) && ws.iter().any(|w| PRONOUNS.contains(&w.as_str()));
+        if refers || asps.iter().any(|a| a.key == key && names(&ws, a)) {
+            n += 1;
+        }
+        if let Some(p) = people.last() {
+            last_person = Some(&p.key);
+        }
+    }
+    n
+}
+
+const PRONOUNS: &[&str] = &["he", "she", "they", "him", "her", "them", "his", "hers", "their"];
 
 /// FNV-1a: a small, fast hash that gives the same answer on every device and every build.
 pub(crate) struct Fnv(u64);
@@ -861,13 +899,13 @@ impl Book {
 
     /// Where a thought should live: of the aspects it names that have a node, the one you
     /// mention least (the most specific; a tie goes to the one named first).
-    fn pick_home(&self, m: &Moment, mentions: &HashMap<String, Vec<String>>) -> Option<String> {
-        self.aspects_of(m)
-            .into_iter()
-            .filter(|a| self.anchor(&m.space, &a.key).is_some())
-            .enumerate()
-            .min_by_key(|(i, a)| (mentions.get(&a.key).map_or(0, |v| v.len()), *i))
-            .map(|(_, a)| a.key)
+    fn pick_home(&self, m: &Moment) -> Option<String> {
+        let asps: Vec<Asp> = self.aspects_of(m).into_iter().filter(|a| self.anchor(&m.space, &a.key).is_some()).collect();
+        let text = m.text.to_lowercase();
+        let named_at = |a: &Asp| text.find(a.key.as_str()).unwrap_or(usize::MAX);
+        asps.iter()
+            .min_by_key(|a| (is_when(&a.key), std::cmp::Reverse(sentences_about(&m.text, &asps, &a.key)), named_at(a)))
+            .map(|a| a.key.clone())
     }
 
     /// Bring saves made under older layout rules in line, once (pinned and hand-moved stay).
@@ -899,9 +937,11 @@ impl Book {
     What you need when you look at a space: (1) see what your life or world is made of at a
     glance, (2) see which parts belong together, (3) see how much each thought is about its
     aspect, (4) nothing ever shifts under you.
-    - ONE HOME: a thought lives with the most specific aspect it names, the one you mention
-      least (Mum comes up everywhere; "the harbour" says more about this thought), so every
-      aspect gets thoughts of its own.
+    - ONE HOME (Dec 20, Markus: a harbour/Jonas/Sunday thought landed on Sunday): a thought
+      lives with what it is mainly about. In order: (1) never a WHEN word (Sunday, June, the
+      weekend: that is when it happened, not what about); (2) the aspect most of its sentences are
+      about, counting "he/she/they" right after a person as that person; (3) on a tie, the one
+      you named first, since people lead with what they mean to talk about.
     - SHELLS: around its aspect (the nucleus) a thought takes a seat on a ring. Relevance (the
       share of its ideas that name the aspect, split between every aspect it names) picks the
       ring: all about it = shell 1, shared with one more = shell 2, with several = shell 3.
@@ -1043,7 +1083,7 @@ impl Book {
             }
             return Some(m.pos());
         }
-        let key = self.pick_home(&m, &mentions);
+        let key = self.pick_home(&m);
         let centre_of = |k: &str| self.anchor(&space, k).map(|a| a.pos());
         let others: Vec<Pt> = self.aspects_of(&m).iter().filter(|a| Some(&a.key) != key.as_ref()).filter_map(|a| centre_of(&a.key)).collect();
         let centre = match key.as_deref().and_then(centre_of) {
@@ -1941,15 +1981,30 @@ mod tests {
     }
 
     #[test]
+    fn a_thought_lives_with_what_it_is_mainly_about() {
+        let mut b = book();
+        let home = |b: &mut Book, id: &str, text: &str| {
+            b.moments.push(Moment { id: id.into(), text: text.into(), placed: false, pinned: false, sample: false, home: None, ..b.get("s-l1").unwrap().clone() });
+            b.settle(id);
+            b.get(id).unwrap().home.clone().unwrap_or_default()
+        };
+        // A day is when it happened, not what it is about (Markus's harbour/Jonas/Sunday node).
+        assert_eq!(home(&mut b, "a", "Went to the harbour with Jonas on Sunday."), "harbour");
+        // Named first wins a tie; most ideas win over named first.
+        assert_eq!(home(&mut b, "b", "Jonas came by the harbour."), "jonas");
+        assert_eq!(home(&mut b, "c", "Walked to the harbour with mum. She loved the boats. Mum wants to go again."), "mum");
+        // "He" right after a person counts for that person.
+        assert_eq!(home(&mut b, "d", "The harbour with Jonas. He is nervous about the new job. He starts Monday."), "jonas");
+        // A day alone is still a home.
+        assert_eq!(home(&mut b, "e", "Sunday lunch was lovely. Sunday again next week."), "sunday");
+    }
+
+    #[test]
     fn each_thought_lives_with_one_aspect_on_a_shell() {
         let b = book();
         for sp in [LIFE, "s-sela"] {
-            let men = b.mentions(sp);
             for m in b.in_space(sp) {
                 let Some(home) = b.home_of(m) else { continue };
-                // Home = the aspect it names that you mention least.
-                let least = b.aspects_of(m).iter().filter(|a| b.anchor(sp, &a.key).is_some()).map(|a| men[&a.key].len()).min().unwrap();
-                assert_eq!(men[&home.key].len(), least, "{}", m.id);
                 // On one of its home's shells, closer to home than to any other aspect.
                 let d = (m.pos() - home.pos()).len();
                 assert!((1..12).any(|n| (d - shell_radius(n)).abs() < 1.5), "{} is {d} from home, between shells", m.id);
