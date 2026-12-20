@@ -11,7 +11,7 @@ glue = re.sub(r'^export \{[^}]*\};?\s*$', '', glue, flags=re.M)
 wasm = base64.b64encode((d / 'observer_web_bg.wasm').read_bytes()).decode()
 search = ('<meta name="claude:search" content="A blank canvas for loose thoughts. Press and hold anywhere to open a '
           'six-slot hexagon wheel: new node, spaces, find, undo. Observer links ideas by the people, places and things they mention. A radial menu '
-          'prototype for a note-taking app, built in Rust and WebAssembly.">')
+          'prototype for a note-taking app by Somuh, built in Rust and WebAssembly.">')
 html = html.replace('<title>Observer</title>', '<title>Observer prototype</title>\n' + search)
 html = html.replace('<link rel="stylesheet" href="style.css">', '<style>\n' + css + '\n</style>')
 boot = ('<script type="module">\n' + glue +
