@@ -225,8 +225,9 @@ body.wheel-open #world { opacity: var(--w-dim, .7); }
 #world.far #lines .blob { opacity: 1; }
 #world.far #lines .base { opacity: 0; }
 #world.far .mo { opacity: 0; pointer-events: none; }
-#world.far .an svg { opacity: 0; }
-#world.far .an::before { scale: .42; background: var(--c); }
+#world.far .an .ic { opacity: 0; }
+#world.far .an .g { transform: scale(.42); }
+#world.far .an circle { fill: var(--c); }
 /* Focus dims the lines as one group: one fade instead of one per line (Dec 20, speed). */
 #lines .base { transition: opacity .25s ease; }
 #world.focus #lines .base { opacity: .25; }
@@ -250,17 +251,18 @@ body.wheel-open #world { opacity: var(--w-dim, .7); }
   font: 600 11px/15px var(--sans); color: var(--obs-ink, var(--obs)); background: var(--obs-bg); border: 1px solid color-mix(in srgb, var(--obs) 45%, transparent); }
 .mo:focus-visible, .an:focus-visible { outline: 2px solid var(--acc); outline-offset: -6px; }
 /* An aspect node: coloured, with its kind's line icon. */
-.an { display: grid; place-items: center; color: var(--c); }
-.an::before { content: ""; position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
-  background: color-mix(in srgb, var(--c) 22%, var(--bg)); border: 1.5px solid var(--c); }
-/* The icon sits exactly in the middle of its circle (no transforms: iOS Safari offsets
-   transformed SVG) and grows with it. */
-.an svg { position: absolute; inset: 0; margin: auto; display: block; width: calc(12px * var(--big, 1)); height: calc(12px * var(--big, 1)); transition: opacity .25s ease; }
+.an { color: var(--c); }
+/* One SVG fills the 44 px button; its origin (0, 0) is the node's exact centre. The circle and
+   icon are drawn around it, and scaling an SVG group scales around (0, 0), so nothing can drift. */
+.an .at { position: absolute; left: 0; top: 0; display: block; overflow: visible; }
+.an circle { fill: color-mix(in srgb, var(--c) 22%, var(--bg)); stroke: var(--c); stroke-width: 1.5; }
+.an .g { transform-origin: 0 0; transform: scale(var(--big, 1)); transition: transform .45s var(--settle); }
+.an .ic { transition: opacity .25s ease; }
 .an.born { opacity: 0; scale: calc(var(--inv, 1) * .6); }
 .an { transition: opacity .35s ease, scale .45s var(--settle); }
 #world.focus .mo:not(.lit) { opacity: .16; }
 #world.focus .an:not(.lit) { opacity: .22; }
-@media (prefers-reduced-motion: reduce) { .mo, .an, .an svg, .an::before, #world, #lines .base, #lines .blob { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .mo, .an, .an .g, .an .ic, #world, #lines .base, #lines .blob { transition: none !important; } }
 
 /* Glass panels at the top: the new-node box, Find, naming a space. */
 #writer, #find, #namer {
@@ -406,8 +408,6 @@ html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%;
 .mo.moving, .an.moving { z-index: 6; filter: drop-shadow(0 4px 8px rgb(0 0 0 / .22)); transition: none !important; }
 .an.moving { scale: calc(var(--inv, 1) * 1.12); }
 
-/* Landmarks: an aspect grows with how often you mention it (Dec 19). */
-.an::before { scale: var(--big, 1); transition: scale .45s var(--settle); }
 .an.glide, .mo.glide { transition: left .7s var(--settle), top .7s var(--settle), opacity .35s ease, scale .45s var(--settle); }
 
 /* Apple polish (Dec 20). Every control is at least 44 x 44 pt to touch (HIG), even where it looks
