@@ -1637,12 +1637,10 @@ impl App {
                     self.els.get(&id).cloned()
                 }
                 Target::Aspect(key) => {
-                    if let Some(a) = self.book.anchors.iter_mut().find(|a| a.space == here && a.key == key) {
-                        a.x = x;
-                        a.y = y;
-                        a.moved = true;
-                    }
-                    self.an_els.get(&key).cloned()
+                    // Its thoughts travel with it.
+                    self.book.move_anchor(&here, &key, Pt::new(x, y));
+                    self.draw();
+                    return;
                 }
             };
             if let Some(el) = el {
@@ -1713,10 +1711,13 @@ impl App {
             self.spring_zoom_back();
         }
         if let Some(dr) = self.drag.take() {
-            // A moved node stays where you put it (pinned) and keeps its links.
-            if let Target::Moment(id) = &dr.target {
-                if let Some(m) = self.book.get_mut(id) {
-                    m.pinned = true;
+            // Let go: the nearest free spot, never on an aspect, a thought or inside another
+            // aspect's shells. A moved node stays there (pinned) and keeps its links.
+            match &dr.target {
+                Target::Moment(id) => self.book.drop_moment(id),
+                Target::Aspect(key) => {
+                    let here = self.book.current.clone();
+                    self.book.drop_anchor(&here, key);
                 }
             }
             for el in self.els.values().chain(self.an_els.values()) {
