@@ -863,10 +863,14 @@ impl App {
         self.apply_focus();
     }
 
-    /// At rest, one faint spoke from each moment to its home aspect (see the layout note in core).
+    /// At rest, each aspect's shell rings and one faint spoke from each moment to its home
+    /// aspect (see the layout note in core).
     fn draw_lines(&self) {
         let here = &self.book.current;
         let mut s = String::from(r#"<g class="base">"#);
+        for (c, r) in self.book.shells(here) {
+            s += &format!(r#"<circle class="sh" cx="{}" cy="{}" r="{}" vector-effect="non-scaling-stroke"/>"#, c.x, c.y, r);
+        }
         for m in self.book.in_space(here) {
             if self.gliding.contains(&m.id) || self.writing.as_ref().is_some_and(|w| w.id == m.id) {
                 continue;
