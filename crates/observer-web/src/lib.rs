@@ -226,6 +226,8 @@ struct App {
     lines_drawn: RefCell<String>,
     /// The counter-zoom (--inv) as last set.
     inv_drawn: RefCell<String>,
+    /// The zoomed-out shape: the atoms it was traced from, and its SVG path (tracing is the slow part).
+    blob: RefCell<(Vec<(Pt, f64)>, String)>,
     an_els: HashMap<String, HtmlElement>,
     gliding: HashSet<String>,
     dot_press: Option<DotPress>,
@@ -260,6 +262,9 @@ fn kind_colour(k: AKind) -> &'static str {
         AKind::Topic => "var(--k-topic)",
     }
 }
+
+/// Below this zoom, thoughts hide and the aspects become one organic shape (Markus, Dec 20).
+const FAR_ZOOM: f64 = 0.3;
 
 fn kind_icon(k: AKind) -> &'static str {
     match k {
@@ -377,6 +382,7 @@ impl App {
             painted: HashMap::new(),
             lines_drawn: RefCell::new(String::new()),
             inv_drawn: RefCell::new(String::new()),
+            blob: RefCell::new((Vec::new(), String::new())),
             an_els: HashMap::new(),
             gliding: HashSet::new(),
             dot_press: None,
@@ -628,6 +634,8 @@ impl App {
         if *self.inv_drawn.borrow() != inv {
             set_style(&self.world, "--inv", &inv);
             *self.inv_drawn.borrow_mut() = inv;
+            // Zoomed out far enough that atoms would crowd: thoughts hide, aspects melt into one shape.
+            toggle(&self.world, "far", v.k < FAR_ZOOM);
         }
     }
 
@@ -867,7 +875,12 @@ impl App {
     /// aspect (see the layout note in core).
     fn draw_lines(&self) {
         let here = &self.book.current;
-        let mut s = String::from(r#"<g class="base">"#);
+        let atoms = self.book.atoms(here);
+        if self.blob.borrow().0 != atoms {
+            let d = observer_core::blob::svg_path(&observer_core::blob::outline(&atoms));
+            *self.blob.borrow_mut() = (atoms, d);
+        }
+        let mut s = format!(r#"<path class="blob" d="{}" vector-effect="non-scaling-stroke"/><g class="base">"#, self.blob.borrow().1);
         for (c, r) in self.book.shells(here) {
             s += &format!(r#"<circle class="sh" cx="{}" cy="{}" r="{}" vector-effect="non-scaling-stroke"/>"#, c.x, c.y, r);
         }

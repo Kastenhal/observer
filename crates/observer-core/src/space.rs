@@ -36,6 +36,8 @@ const GOLDEN: f64 = 2.399_963_229_728_653;
 /// Shell 1 sits this far from its aspect; each next shell this much further out.
 const SHELL_R1: f64 = 34.0;
 const SHELL_STEP: f64 = 30.0;
+/// How far past its outermost thought an atom reaches in the zoomed-out shape.
+const ATOM_PAD: f64 = 24.0;
 /// The least room between two thoughts.
 const SEAT_GAP: f64 = 22.0;
 /// Gaps between two aspects' room: small when they share thoughts, wide when they share none.
@@ -1095,6 +1097,17 @@ impl Book {
         centre
     }
 
+    /// Each aspect's atom as one circle (its centre, out to its outermost thought), for the
+    /// zoomed-out shape (blob.rs).
+    pub fn atoms(&self, space: &str) -> Vec<(Pt, f64)> {
+        self.anchors_in(space)
+            .map(|a| {
+                let far = self.in_space(space).filter(|m| m.home.as_deref() == Some(&a.key)).map(|m| (m.pos() - a.pos()).len()).fold(0.0, f64::max);
+                (a.pos(), far.max(SHELL_R1) + ATOM_PAD)
+            })
+            .collect()
+    }
+
     /// The shell rings to draw: for each aspect, every ring out to its outermost thought.
     pub fn shells(&self, space: &str) -> Vec<(Pt, f64)> {
         let mut out = Vec::new();
@@ -1968,6 +1981,8 @@ mod tests {
         assert!(d(&b, "c") > shell_radius(2) - 1.5, "Anna among others: further out");
         assert!((d(&b, "e") - shell_radius(2)).abs() < 1.5, "shell 1 holds 2, so the next goes one ring out");
         assert!(!b.shells(LIFE).is_empty());
+        let atoms = b.atoms(LIFE);
+        assert!(atoms.iter().any(|(c, r)| (*c - anna).len() < 1.0 && *r >= d(&b, "e")), "an atom reaches past its outer thought");
     }
 
     #[test]

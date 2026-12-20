@@ -14,6 +14,7 @@
 //! - [`view`]: panning and zooming the canvas.
 
 pub mod aspects;
+pub mod blob;
 pub mod geom;
 pub mod history;
 pub mod slots;
