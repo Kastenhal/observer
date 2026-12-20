@@ -247,8 +247,13 @@ body.wheel-open #world { opacity: var(--w-dim, .7); }
 .mo.linking::after { box-shadow: 0 0 0 5px color-mix(in srgb, var(--acc) 50%, transparent); }
 .mo.pinned::before { content: ""; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 1.25px solid var(--ink); opacity: .55; }
 .mo.glide { transition: left .7s var(--settle), top .7s var(--settle), opacity .25s ease; }
-.mo .cnt { position: absolute; left: 27px; top: 6px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px;
-  font: 600 11px/15px var(--sans); color: var(--obs-ink, var(--obs)); background: var(--obs-bg); border: 1px solid color-mix(in srgb, var(--obs) 45%, transparent); }
+/* Not opened yet: a small pulse of Observer's gold light just around the dot, no number. */
+.mo.new::after { animation: new-pulse 2.4s ease-in-out infinite; }
+@keyframes new-pulse {
+  0%, 100% { box-shadow: 0 0 1px 0 color-mix(in srgb, var(--obs) 30%, transparent); }
+  50% { box-shadow: 0 0 7px 3px color-mix(in srgb, var(--obs) 60%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .mo.new::after { animation: none; box-shadow: 0 0 5px 2px color-mix(in srgb, var(--obs) 50%, transparent); } }
 .mo:focus-visible, .an:focus-visible { outline: 2px solid var(--acc); outline-offset: -6px; }
 /* An aspect node: coloured, with its kind's line icon. */
 .an { color: var(--c); }

@@ -29,20 +29,20 @@ pub const MAX_SPACES: usize = 5;
 /// An aspect becomes its own node once it comes up this many times in a space.
 pub const ANCHOR_AT: usize = 2;
 /// The still layout (see "layout: electron shells" in Book).
-/// The current layout rules: 3 = electron shells (Dec 20). Saves from before get one Tidy up.
-pub const LAYOUT: u32 = 3;
+/// The current layout rules: 4 = electron shells, spaced out (Dec 20). Saves from before get one Tidy up.
+pub const LAYOUT: u32 = 4;
 /// The golden angle: the search spiral that finds a free spot for a new aspect.
 const GOLDEN: f64 = 2.399_963_229_728_653;
 /// Shell 1 sits this far from its aspect; each next shell this much further out.
-const SHELL_R1: f64 = 34.0;
-const SHELL_STEP: f64 = 30.0;
+const SHELL_R1: f64 = 42.0;
+const SHELL_STEP: f64 = 34.0;
 /// How far past its outermost thought an atom reaches in the zoomed-out shape.
 const ATOM_PAD: f64 = 24.0;
 /// The least room between two thoughts.
 const SEAT_GAP: f64 = 22.0;
 /// Gaps between two aspects' room: small when they share thoughts, wide when they share none.
-const GAP_NEAR: f64 = 36.0;
-const GAP_FAR: f64 = 80.0;
+const GAP_NEAR: f64 = 60.0;
+const GAP_FAR: f64 = 120.0;
 
 /// The radius of shell n (1 = innermost).
 pub fn shell_radius(n: usize) -> f64 {
