@@ -220,7 +220,7 @@ struct App {
     undo_waiting: u32,
     loaded: bool,
     els: HashMap<String, HtmlElement>,
-    /// The markup each node on the page last got (by aspect key, or "m\u{1}" + moment id); only draw() writes it.
+    /// The icon each aspect node on the page last got (by aspect key); only draw() writes it.
     painted: HashMap<String, String>,
     /// The lines' markup as last drawn.
     lines_drawn: RefCell<String>,
@@ -795,8 +795,8 @@ impl App {
             }
             keep
         });
-        let (els, an_els) = (&self.els, &self.an_els);
-        self.painted.retain(|k, _| an_els.contains_key(k) || k.strip_prefix("m\u{1}").is_some_and(|id| els.contains_key(id)));
+        let an_els = &self.an_els;
+        self.painted.retain(|k, _| an_els.contains_key(k));
         let anchors: Vec<space::Anchor> = self.book.anchors_in(&here).cloned().collect();
         let counts: HashMap<String, usize> = self.book.mentions(&here).into_iter().map(|(k, v)| (k, v.len())).collect();
         for a in &anchors {
@@ -823,7 +823,7 @@ impl App {
             // Only touch the page where something changed: rewriting 1,000 unchanged nodes was most of a draw.
             set_attr_if(&el, "aria-label", &format!("{}: {}", a.kind.label(), space::shown(&a.name)));
             if self.painted.get(&a.key).map(String::as_str) != Some(kind_icon(a.kind)) {
-                el.set_inner_html(&ico(kind_icon(a.kind), 15.0));
+                el.set_inner_html(&icons::atom(kind_icon(a.kind)));
                 self.painted.insert(a.key.clone(), kind_icon(a.kind).into());
             }
             set_style_if(&el, "--c", kind_colour(a.kind));
@@ -849,14 +849,10 @@ impl App {
                     b
                 }
             };
-            let count = if m.seen { 0 } else { self.book.segs(m).len() };
-            let badge = if count > 0 { format!(r#"<span class="cnt" aria-hidden="true">{count}</span>"#) } else { String::new() };
-            let key = format!("m\u{1}{}", m.id);
-            if self.painted.get(&key) != Some(&badge) {
-                el.set_inner_html(&badge);
-                self.painted.insert(key, badge);
-            }
-            set_attr_if(&el, "aria-label", &format!("{}. {}", short_when(m.created), snippet(&m.text, 60)));
+            // Not opened yet: a soft pulse of light around the dot, no number (Markus, Dec 20).
+            let new = !m.seen && !self.book.segs(m).is_empty();
+            toggle(&el, "new", new);
+            set_attr_if(&el, "aria-label", &format!("{}{}. {}", if new { "New. " } else { "" }, short_when(m.created), snippet(&m.text, 60)));
             toggle(&el, "pinned", m.pinned);
             toggle(&el, "open", open.as_deref() == Some(m.id.as_str()));
             toggle(&el, "linking", self.linking.as_deref() == Some(m.id.as_str()));

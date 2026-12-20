@@ -90,7 +90,12 @@ await page.keyboard.press('Escape'); await wait(300);
 // Open a moment and an aspect.
 const mo = page.locator('.mo').first();
 if (await mo.count()) { await mo.click(); await shot('open-moment'); await page.keyboard.press('Escape'); await wait(300); }
-const an = page.locator('.an').first();
+// The first aspect that is on screen (which one depends on the layout and where the view rests).
+const onScreen = await page.evaluate(() => [...document.querySelectorAll('.an')].findIndex((e) => {
+  const b = e.getBoundingClientRect();
+  return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;
+}));
+const an = page.locator('.an').nth(Math.max(onScreen, 0));
 if (await an.count()) {
   await an.click(); await shot('open-aspect'); await page.keyboard.press('Escape'); await wait(300);
   const b = await an.boundingBox();
