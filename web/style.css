@@ -12,11 +12,12 @@
   --obs-bg: light-dark(#fbf5e6, #2a2519);
   --rec: light-dark(#c42b2b, #ff7a7a);
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --k-person: light-dark(#2f64d6, #86a8ff);
-  --k-place: light-dark(#1f8a5b, #6fd4a2);
-  --k-thing: light-dark(#b9770e, #f0bd5c);
-  --k-activity: light-dark(#7a4fd0, #b99cff);
-  --k-topic: light-dark(#0e7c86, #6fd3db);
+  /* Aspect kinds: Apple's system colours (vivid on black in dark mode, as iOS uses them). */
+  --k-person: light-dark(#007aff, #0a84ff);
+  --k-place: light-dark(#28a745, #30d158);
+  --k-thing: light-dark(#e08600, #ff9f0a);
+  --k-activity: light-dark(#d1305a, #ff375f);
+  --k-topic: light-dark(#0a9cc2, #64d2ff);
   /* Calm settle: Apple-like spring with no bounce (about 0.6 s). */
   --settle: cubic-bezier(.22, .9, .25, 1);
 }
@@ -243,13 +244,14 @@ body.wheel-open #world { opacity: var(--w-dim, .7); }
 /* An aspect node: coloured, with its kind's line icon. */
 .an { display: grid; place-items: center; color: var(--c); }
 .an::before { content: ""; position: absolute; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
-  background: color-mix(in srgb, var(--c) 14%, var(--bg)); border: 1.5px solid var(--c); }
-.an svg { position: relative; }
+  background: color-mix(in srgb, var(--c) 22%, var(--bg)); border: 1.5px solid var(--c); }
+/* The icon grows with its circle, so it never looks lost in a big aspect. */
+.an svg { position: relative; scale: var(--big, 1); transition: scale .45s var(--settle); }
 .an.born { opacity: 0; scale: calc(var(--inv, 1) * .6); }
 .an { transition: opacity .35s ease, scale .45s var(--settle); }
 #world.focus .mo:not(.lit) { opacity: .16; }
 #world.focus .an:not(.lit) { opacity: .22; }
-@media (prefers-reduced-motion: reduce) { .mo, .an, #world, #lines .base { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .mo, .an, .an svg, #world, #lines .base { transition: none !important; } }
 
 /* Glass panels at the top: the new-node box, Find, naming a space. */
 #writer, #find, #namer {

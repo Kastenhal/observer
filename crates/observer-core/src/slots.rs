@@ -243,7 +243,7 @@ pub fn aspect_slots(kind: usize) -> Slots {
     s.set("3", act("Same as…", "layers", Action::AspectMerge)).unwrap();
     s.set("4", act("Not an aspect", "x", Action::AspectRemove)).unwrap();
     let mut k = Slots::default();
-    let kinds = [("Person", "user"), ("Place", "map-pin"), ("Activity", "dumbbell"), ("Thing", "box"), ("Topic", "hash")];
+    let kinds = [("Person", "user"), ("Place", "map-pin"), ("Activity", "activity"), ("Thing", "box"), ("Topic", "hash")];
     for (i, (name, icon)) in kinds.iter().enumerate() {
         let slot = [1, 3, 4, 5, 6][i];
         let label = if i == kind { format!("{name} (now)") } else { (*name).to_string() };

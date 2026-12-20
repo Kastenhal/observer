@@ -266,7 +266,7 @@ fn kind_icon(k: AKind) -> &'static str {
         AKind::Person => "user",
         AKind::Place => "map-pin",
         AKind::Thing => "box",
-        AKind::Activity => "dumbbell",
+        AKind::Activity => "activity",
         AKind::Topic => "hash",
     }
 }
@@ -815,7 +815,7 @@ impl App {
             // Only touch the page where something changed: rewriting 1,000 unchanged nodes was most of a draw.
             set_attr_if(&el, "aria-label", &format!("{}: {}", a.kind.label(), space::shown(&a.name)));
             if self.painted.get(&a.key).map(String::as_str) != Some(kind_icon(a.kind)) {
-                el.set_inner_html(&ico(kind_icon(a.kind), 13.0));
+                el.set_inner_html(&ico(kind_icon(a.kind), 15.0));
                 self.painted.insert(a.key.clone(), kind_icon(a.kind).into());
             }
             set_style_if(&el, "--c", kind_colour(a.kind));
