@@ -30,7 +30,7 @@ pub const MAX_SPACES: usize = 5;
 pub const ANCHOR_AT: usize = 2;
 /// The still layout (see "layout: electron shells" in Book).
 /// The current layout rules: 4 = electron shells, spaced out (Dec 20). Saves from before get one Tidy up.
-pub const LAYOUT: u32 = 6;
+pub const LAYOUT: u32 = 7;
 /// The golden angle: the search spiral that finds a free spot for a new aspect.
 const GOLDEN: f64 = 2.399_963_229_728_653;
 /// Shell 1 sits this far from its aspect; each next shell this much further out.
@@ -995,8 +995,91 @@ impl Book {
             let pts: Vec<Pt> = mine.iter().filter_map(|i| self.get(i)).filter(|o| o.placed && o.id != skip).map(|o| o.pos()).collect();
             if pts.is_empty() { Pt::ZERO } else { centroid(&pts) }
         };
-        let theirs: Vec<Pt> = self.in_space(space).filter(|m| m.placed && m.id != skip && !mine.contains(&m.id)).map(|m| m.pos()).collect();
+        // Never on a thought. Its own loose thoughts are the exception: they move to it right after.
+        let theirs: Vec<Pt> = self.in_space(space).filter(|m| m.placed && m.id != skip && !(mine.contains(&m.id) && m.home.is_none() && !m.pinned)).map(|m| m.pos()).collect();
         Self::spiral(target, |p| others.iter().all(|(o, d, _)| (*o - p).len() >= *d) && theirs.iter().all(|o| (*o - p).len() >= SHELL_R1))
+    }
+
+    /// Move an aspect by hand: its thoughts come with it (pinned ones stay), like a nucleus
+    /// and its electrons.
+    pub fn move_anchor(&mut self, space: &str, key: &str, to: Pt) {
+        let Some(a) = self.anchors.iter_mut().find(|a| a.space == space && a.key == key) else { return };
+        a.moved = true;
+        let d = to - a.pos();
+        self.shift_anchor(space, key, d);
+    }
+
+    /// While you drag an aspect, the others make way: any aspect whose shells it touches moves
+    /// straight out of the way with its thoughts, and so on down the line. Run it on the layout
+    /// from before the drag each time, so they spring back once you pass (Dec 21, Markus: "alive
+    /// when you move them, settle when you let go"). Pinned thoughts stay.
+    pub fn make_room(&mut self, space: &str, key: &str) {
+        let mentions = self.mentions(space);
+        let r = |k: &str| reach(mentions.get(k).map_or(0, |v| v.len()));
+        let Some(start) = self.anchor(space, key).map(|a| a.pos()) else { return };
+        let keys: Vec<String> = self.anchors_in(space).map(|a| a.key.clone()).collect();
+        // Settle overlaps pair by pair: the dragged one never gives way; of two others, the one
+        // further from it does (so the push ripples outward).
+        for _ in 0..60 {
+            let mut changed = false;
+            for i in 0..keys.len() {
+                for j in i + 1..keys.len() {
+                    let (pa, pb) = (self.anchor(space, &keys[i]).unwrap().pos(), self.anchor(space, &keys[j]).unwrap().pos());
+                    let need = r(&keys[i]) + r(&keys[j]);
+                    let d = (pa - pb).len();
+                    if d >= need - 0.5 {
+                        continue;
+                    }
+                    let a_moves = keys[j] == *key || (keys[i] != *key && (pa - start).len() > (pb - start).len());
+                    let (mover, from, to) = if a_moves { (&keys[i], pb, pa) } else { (&keys[j], pa, pb) };
+                    let gap = to - from;
+                    let dir = if d > 0.01 { gap * (1.0 / d) } else { Pt::new(1.0, 0.0) };
+                    self.shift_anchor(space, mover, dir * (need - d + 1.0));
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
+    fn shift_anchor(&mut self, space: &str, key: &str, d: Pt) {
+        let d = Pt::new(d.x.round(), d.y.round());
+        if let Some(a) = self.anchors.iter_mut().find(|a| a.space == space && a.key == key) {
+            a.x += d.x;
+            a.y += d.y;
+        }
+        for m in self.moments.iter_mut().filter(|m| m.space == space && m.home.as_deref() == Some(key) && !m.pinned) {
+            m.x += d.x;
+            m.y += d.y;
+        }
+    }
+
+    /// Where a dropped aspect ends up: the nearest spot to where you let go with room for its
+    /// shells and every other aspect's shells, and no other thought inside its first shell.
+    pub fn drop_anchor(&mut self, space: &str, key: &str) {
+        let Some(at) = self.anchor(space, key).map(|a| a.pos()) else { return };
+        let mentions = self.mentions(space);
+        let r = |k: &str| reach(mentions.get(k).map_or(0, |v| v.len()));
+        let others: Vec<(Pt, f64)> = self.anchors_in(space).filter(|b| b.key != key).map(|b| (b.pos(), r(key) + r(&b.key))).collect();
+        let theirs: Vec<Pt> = self.in_space(space).filter(|m| m.placed && m.home.as_deref() != Some(key)).map(|m| m.pos()).collect();
+        let to = Self::spiral(at, |p| others.iter().all(|(o, d)| (*o - p).len() >= *d) && theirs.iter().all(|o| (*o - p).len() >= SHELL_R1));
+        self.move_anchor(space, key, to);
+    }
+
+    /// Where a dropped thought ends up: the nearest spot to where you let go that is not on an
+    /// aspect or another thought. It stays there (pinned).
+    pub fn drop_moment(&mut self, id: &str) {
+        let Some(m) = self.get(id) else { return };
+        let (space, at) = (m.space.clone(), m.pos());
+        let anchors: Vec<Pt> = self.anchors_in(&space).map(|a| a.pos()).collect();
+        let others: Vec<Pt> = self.in_space(&space).filter(|o| o.id != id && o.placed).map(|o| o.pos()).collect();
+        let to = Self::spiral(at, |p| anchors.iter().all(|o| (*o - p).len() >= SHELL_R1 - 1.0) && others.iter().all(|o| (*o - p).len() >= SEAT_GAP));
+        let m = self.get_mut(id).unwrap();
+        m.x = to.x;
+        m.y = to.y;
+        m.pinned = true;
     }
 
     /// The one spot where thoughts with no aspect gather (fixed once per space, once there are landmarks).
@@ -1054,6 +1137,11 @@ impl Book {
             let at = self.place_anchor(space, &key, &mentions, "");
             self.anchors.push(Anchor { x: at.x, y: at.y, moved: false, ..o });
         }
+        // Hand-moved aspects stay where you put them, unless that is inside another's shells.
+        let moved: Vec<String> = self.anchors_in(space).filter(|a| a.moved).map(|a| a.key.clone()).collect();
+        for k in moved {
+            self.drop_anchor(space, &k);
+        }
         let mut ids: Vec<(f64, String)> = self.in_space(space).filter(|m| !m.placed).map(|m| (m.created, m.id.clone())).collect();
         ids.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (_, id) in ids {
@@ -1076,6 +1164,13 @@ impl Book {
             }
             let at = self.place_anchor(&space, &a.key, &mentions, id);
             self.anchors.push(Anchor { space: space.clone(), key: a.key.clone(), name: a.name.clone(), kind: a.kind, x: at.x, y: at.y, moved: false });
+            // Thoughts that waited loose for this aspect now have a home: they settle there (once).
+            for o in ids.iter().filter(|o| *o != id) {
+                if self.get(o).is_some_and(|o| o.placed && o.home.is_none() && !o.pinned) {
+                    self.get_mut(o).unwrap().placed = false;
+                    self.settle(o);
+                }
+            }
         }
         if m.pinned {
             if let Some(mm) = self.get_mut(id) {
@@ -1152,7 +1247,8 @@ impl Book {
     pub fn shells(&self, space: &str) -> Vec<(Pt, f64)> {
         let mut out = Vec::new();
         for a in self.anchors_in(space) {
-            let far = self.in_space(space).filter(|m| m.home.as_deref() == Some(&a.key)).map(|m| (m.pos() - a.pos()).len()).fold(0.0, f64::max);
+            // Rings reach its seated thoughts; one you moved away by hand doesn't stretch them.
+            let far = self.in_space(space).filter(|m| m.home.as_deref() == Some(&a.key) && !m.pinned).map(|m| (m.pos() - a.pos()).len()).fold(0.0, f64::max);
             if far <= 0.0 {
                 continue;
             }
@@ -1978,6 +2074,77 @@ mod tests {
         for (id, p) in before {
             assert_eq!(b.get(&id).unwrap().pos(), p, "{id} moved");
         }
+    }
+
+    /// Aspects never sit inside each other's shells; thoughts never sit on an aspect (Dec 20,
+    /// Markus's screenshot: a place inside a person's rings, on a thought).
+    fn assert_room(b: &Book, sp: &str, when: &str) {
+        let men = b.mentions(sp);
+        let r = |k: &str| reach(men.get(k).map_or(0, |v| v.len()));
+        let an: Vec<&Anchor> = b.anchors_in(sp).collect();
+        for (j, a) in an.iter().enumerate() {
+            for c in &an[j + 1..] {
+                assert!((a.pos() - c.pos()).len() >= r(&a.key) + r(&c.key) - 1.0, "{when}: {} inside {}'s shells", a.key, c.key);
+            }
+            for m in b.in_space(sp).filter(|m| m.placed) {
+                assert!((m.pos() - a.pos()).len() >= SHELL_R1 - 1.0, "{when}: {} sits on {}", m.id, a.key);
+            }
+        }
+    }
+
+    #[test]
+    fn aspects_keep_their_room_from_an_empty_space() {
+        let mut b = Book::new();
+        let texts = ["Met Ana at the park.", "Ana called me.", "Ana and I went to the park again.", "Ana is moving to Lisbon.", "Lunch with Ana.", "Ana at the cafe.", "Ana loves the cafe.", "Walked the park alone.", "Ana and Tom at the market.", "Tom at the market."];
+        for (i, t) in texts.iter().enumerate() {
+            let id = format!("x{i}");
+            b.moments.push(Moment { id: id.clone(), space: LIFE.into(), created: 2e12 + i as f64, text: t.to_string(), versions: vec![], x: 0.0, y: 0.0, placed: false, pinned: false, seen: false, recording: false, given: vec![], links: vec![], causes: vec![], from: None, home: None, sample: false });
+            b.settle(&id);
+            assert_room(&b, LIFE, t);
+        }
+        // The first thought waited loose, then joined Ana once Ana became an aspect.
+        assert!(b.get("x0").unwrap().home.is_some());
+    }
+
+    #[test]
+    fn dropping_by_hand_keeps_room() {
+        let mut b = book();
+        assert_room(&b, LIFE, "samples");
+        assert_room(&b, "s-sela", "samples");
+        let (j, m) = (b.anchor(LIFE, "jonas").unwrap().pos(), b.anchor(LIFE, "mum").unwrap().pos());
+        // Drag Mum onto Jonas: she ends up just outside his shells, her thoughts with her.
+        let hers: Vec<(String, Pt)> = b.in_space(LIFE).filter(|o| o.home.as_deref() == Some("mum") && !o.pinned).map(|o| (o.id.clone(), o.pos() - m)).collect();
+        b.move_anchor(LIFE, "mum", j + Pt::new(10.0, 0.0));
+        b.drop_anchor(LIFE, "mum");
+        assert_room(&b, LIFE, "drop mum");
+        let now = b.anchor(LIFE, "mum").unwrap().pos();
+        for (id, off) in hers {
+            assert_eq!(b.get(&id).unwrap().pos() - now, off, "{id} came along");
+        }
+        // Drop a thought on an aspect: it slides off, pinned.
+        let id = b.in_space(LIFE).find(|o| o.home.as_deref() == Some("work")).unwrap().id.clone();
+        let w = b.anchor(LIFE, "work").unwrap().pos();
+        b.get_mut(&id).unwrap().x = w.x;
+        b.get_mut(&id).unwrap().y = w.y;
+        b.drop_moment(&id);
+        assert!(b.get(&id).unwrap().pinned);
+        assert_room(&b, LIFE, "drop thought");
+    }
+
+    #[test]
+    fn dragging_an_aspect_makes_room_then_lets_go() {
+        let before = book();
+        let j = before.anchor(LIFE, "jonas").unwrap().pos();
+        let mut b = before.clone();
+        b.move_anchor(LIFE, "mum", j);
+        b.make_room(LIFE, "mum");
+        assert_room(&b, LIFE, "mum dragged onto jonas");
+        assert_ne!(b.anchor(LIFE, "jonas").unwrap().pos(), j, "jonas made way");
+        // Far from everyone: nothing else moves (each frame starts from the layout before).
+        let mut c = before.clone();
+        c.move_anchor(LIFE, "mum", Pt::new(5000.0, 5000.0));
+        c.make_room(LIFE, "mum");
+        assert_eq!(c.anchor(LIFE, "jonas").unwrap().pos(), j);
     }
 
     #[test]
