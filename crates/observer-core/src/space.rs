@@ -1004,10 +1004,52 @@ impl Book {
     /// and its electrons.
     pub fn move_anchor(&mut self, space: &str, key: &str, to: Pt) {
         let Some(a) = self.anchors.iter_mut().find(|a| a.space == space && a.key == key) else { return };
-        let d = to - a.pos();
-        a.x = to.x;
-        a.y = to.y;
         a.moved = true;
+        let d = to - a.pos();
+        self.shift_anchor(space, key, d);
+    }
+
+    /// While you drag an aspect, the others make way: any aspect whose shells it touches moves
+    /// straight out of the way with its thoughts, and so on down the line. Run it on the layout
+    /// from before the drag each time, so they spring back once you pass (Dec 21, Markus: "alive
+    /// when you move them, settle when you let go"). Pinned thoughts stay.
+    pub fn make_room(&mut self, space: &str, key: &str) {
+        let mentions = self.mentions(space);
+        let r = |k: &str| reach(mentions.get(k).map_or(0, |v| v.len()));
+        let Some(start) = self.anchor(space, key).map(|a| a.pos()) else { return };
+        let keys: Vec<String> = self.anchors_in(space).map(|a| a.key.clone()).collect();
+        // Settle overlaps pair by pair: the dragged one never gives way; of two others, the one
+        // further from it does (so the push ripples outward).
+        for _ in 0..60 {
+            let mut changed = false;
+            for i in 0..keys.len() {
+                for j in i + 1..keys.len() {
+                    let (pa, pb) = (self.anchor(space, &keys[i]).unwrap().pos(), self.anchor(space, &keys[j]).unwrap().pos());
+                    let need = r(&keys[i]) + r(&keys[j]);
+                    let d = (pa - pb).len();
+                    if d >= need - 0.5 {
+                        continue;
+                    }
+                    let a_moves = keys[j] == *key || (keys[i] != *key && (pa - start).len() > (pb - start).len());
+                    let (mover, from, to) = if a_moves { (&keys[i], pb, pa) } else { (&keys[j], pa, pb) };
+                    let gap = to - from;
+                    let dir = if d > 0.01 { gap * (1.0 / d) } else { Pt::new(1.0, 0.0) };
+                    self.shift_anchor(space, mover, dir * (need - d + 1.0));
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
+    fn shift_anchor(&mut self, space: &str, key: &str, d: Pt) {
+        let d = Pt::new(d.x.round(), d.y.round());
+        if let Some(a) = self.anchors.iter_mut().find(|a| a.space == space && a.key == key) {
+            a.x += d.x;
+            a.y += d.y;
+        }
         for m in self.moments.iter_mut().filter(|m| m.space == space && m.home.as_deref() == Some(key) && !m.pinned) {
             m.x += d.x;
             m.y += d.y;
@@ -2087,6 +2129,22 @@ mod tests {
         b.drop_moment(&id);
         assert!(b.get(&id).unwrap().pinned);
         assert_room(&b, LIFE, "drop thought");
+    }
+
+    #[test]
+    fn dragging_an_aspect_makes_room_then_lets_go() {
+        let before = book();
+        let j = before.anchor(LIFE, "jonas").unwrap().pos();
+        let mut b = before.clone();
+        b.move_anchor(LIFE, "mum", j);
+        b.make_room(LIFE, "mum");
+        assert_room(&b, LIFE, "mum dragged onto jonas");
+        assert_ne!(b.anchor(LIFE, "jonas").unwrap().pos(), j, "jonas made way");
+        // Far from everyone: nothing else moves (each frame starts from the layout before).
+        let mut c = before.clone();
+        c.move_anchor(LIFE, "mum", Pt::new(5000.0, 5000.0));
+        c.make_room(LIFE, "mum");
+        assert_eq!(c.anchor(LIFE, "jonas").unwrap().pos(), j);
     }
 
     #[test]

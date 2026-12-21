@@ -234,6 +234,10 @@ struct App {
     gliding: HashSet<String>,
     dot_press: Option<DotPress>,
     drag: Option<Drag>,
+    /// Where things are drawn while they move to where they are (None = drawn where they are).
+    shown: Option<HashMap<String, Pt>>,
+    /// The one that follows your finger exactly while the rest catch up.
+    live_lead: Option<String>,
     sheet: Option<Sheet>,
     seg: Option<usize>,
     /// Which version of a world node the sheet shows (None = the latest).
@@ -392,6 +396,8 @@ impl App {
             gliding: HashSet::new(),
             dot_press: None,
             drag: None,
+            shown: None,
+            live_lead: None,
             sheet: None,
             seg: None,
             ver: None,
@@ -643,6 +649,85 @@ impl App {
             toggle(&self.world, "far", v.k < FAR_ZOOM);
         }
         self.redraw_far();
+    }
+
+    /// Every thought and aspect of this space, by "m:id" / "a:key".
+    fn positions(&self) -> HashMap<String, Pt> {
+        let here = &self.book.current;
+        self.book.in_space(here).map(|m| (format!("m:{}", m.id), m.pos())).chain(self.book.anchors_in(here).map(|a| (format!("a:{}", a.key), a.pos()))).collect()
+    }
+
+    fn set_positions(&mut self, pos: &HashMap<String, Pt>) {
+        let here = self.book.current.clone();
+        for m in self.book.moments.iter_mut().filter(|m| m.space == here) {
+            if let Some(p) = pos.get(&format!("m:{}", m.id)) {
+                m.x = p.x;
+                m.y = p.y;
+            }
+        }
+        for a in self.book.anchors.iter_mut().filter(|a| a.space == here) {
+            if let Some(p) = pos.get(&format!("a:{}", a.key)) {
+                a.x = p.x;
+                a.y = p.y;
+            }
+        }
+    }
+
+    /// Things just changed place (from `prev`): draw them easing over (a critically damped
+    /// follow, ~0.12 s), the lead one right under your finger. Reduce Motion: they jump.
+    fn live(&mut self, prev: HashMap<String, Pt>) {
+        if self.reduce_motion {
+            self.draw();
+            return;
+        }
+        if self.shown.is_none() {
+            self.shown = Some(prev);
+            fn frame(last: f64) {
+                next_frame(move |_| {
+                    with_app(move |a| {
+                        let t = now();
+                        if a.live_frame(((t - last) / 1000.0).clamp(0.0, 0.05)) {
+                            frame(t);
+                        }
+                    })
+                });
+            }
+            frame(now());
+        }
+        self.draw_shown();
+    }
+
+    /// One step of the follow; false once everything has arrived.
+    fn live_frame(&mut self, dt: f64) -> bool {
+        let Some(mut shown) = self.shown.take() else { return false };
+        let target = self.positions();
+        let k = 1.0 - (-dt / 0.12).exp();
+        let mut moving = false;
+        shown.retain(|key, _| target.contains_key(key));
+        for (key, t) in &target {
+            let s = shown.entry(key.clone()).or_insert(*t);
+            *s = if self.live_lead.as_ref() == Some(key) { *t } else { *s + (*t - *s) * k };
+            if (*t - *s).len() > 0.3 {
+                moving = true;
+            } else {
+                *s = *t;
+            }
+        }
+        if !moving && self.drag.is_none() {
+            self.draw();
+            return false;
+        }
+        self.shown = Some(shown);
+        self.draw_shown();
+        true
+    }
+
+    fn draw_shown(&mut self) {
+        let Some(shown) = self.shown.clone() else { return self.draw() };
+        let truth = self.positions();
+        self.set_positions(&shown);
+        self.draw();
+        self.set_positions(&truth);
     }
 
     fn animate_view(&mut self, to: View) {
@@ -1626,28 +1711,31 @@ impl App {
         }
         if let Some(dr) = self.drag.as_ref() {
             let w = self.view.to_world(p) - dr.grab;
-            let (x, y) = (w.x.round(), w.y.round());
+            let to = Pt::new(w.x.round(), w.y.round());
             let here = self.book.current.clone();
-            let el = match dr.target.clone() {
+            let prev = self.positions();
+            // Each move starts again from the layout before the drag, so whatever made way
+            // springs back once you pass (Dec 21: alive while you move, settled when you let go).
+            let mut b = dr.before.clone();
+            b.current = here.clone();
+            let lead = match dr.target.clone() {
                 Target::Moment(id) => {
-                    if let Some(m) = self.book.get_mut(&id) {
-                        m.x = x;
-                        m.y = y;
+                    if let Some(m) = b.get_mut(&id) {
+                        m.x = to.x;
+                        m.y = to.y;
                     }
-                    self.els.get(&id).cloned()
+                    format!("m:{id}")
                 }
                 Target::Aspect(key) => {
-                    // Its thoughts travel with it.
-                    self.book.move_anchor(&here, &key, Pt::new(x, y));
-                    self.draw();
-                    return;
+                    // Its thoughts travel with it; the aspects in its way make room.
+                    b.move_anchor(&here, &key, to);
+                    b.make_room(&here, &key);
+                    format!("a:{key}")
                 }
             };
-            if let Some(el) = el {
-                set_style(&el, "left", &format!("{x}px"));
-                set_style(&el, "top", &format!("{y}px"));
-            }
-            self.draw_lines();
+            self.book = b;
+            self.live_lead = Some(lead);
+            self.live(prev);
             return;
         }
         if let Some(dp) = self.dot_press.as_ref() {
@@ -1713,6 +1801,7 @@ impl App {
         if let Some(dr) = self.drag.take() {
             // Let go: the nearest free spot, never on an aspect, a thought or inside another
             // aspect's shells. A moved node stays there (pinned) and keeps its links.
+            let prev = self.positions();
             match &dr.target {
                 Target::Moment(id) => self.book.drop_moment(id),
                 Target::Aspect(key) => {
@@ -1724,7 +1813,9 @@ impl App {
                 toggle(el, "moving", false);
             }
             self.step(dr.before, "Move");
-            self.draw();
+            // Let go: everything glides the last bit into place, then stays still.
+            self.live_lead = None;
+            self.live(prev);
             self.no_tap_until = js_sys::Date::now() + 250.0;
         }
         let tap = self.dot_press.take().map(|d| {
