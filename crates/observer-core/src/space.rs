@@ -1179,6 +1179,30 @@ impl Book {
             return Some(m.pos());
         }
         let key = self.pick_home(&m);
+        self.seat_with(id, key)
+    }
+
+    /// Seat every seated thought of a space again around its home, oldest first, keeping its
+    /// home and shell. Runs live while you drag, so thoughts turn to face their other aspects
+    /// and close up gaps on their shells (Dec 21, Markus). Pinned and loose thoughts stay.
+    pub fn reseat(&mut self, space: &str) {
+        let mut ids: Vec<(f64, String, String)> = self
+            .in_space(space)
+            .filter(|m| m.placed && !m.pinned)
+            .filter_map(|m| m.home.clone().filter(|k| self.anchor(space, k).is_some()).map(|k| (m.created, m.id.clone(), k)))
+            .collect();
+        ids.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, id, _) in &ids {
+            self.get_mut(id).unwrap().placed = false;
+        }
+        for (_, id, k) in ids {
+            self.seat_with(&id, Some(k));
+        }
+    }
+
+    fn seat_with(&mut self, id: &str, key: Option<String>) -> Option<Pt> {
+        let m = self.get(id)?.clone();
+        let space = m.space.clone();
         let centre_of = |k: &str| self.anchor(&space, k).map(|a| a.pos());
         let others: Vec<Pt> = self.aspects_of(&m).iter().filter(|a| Some(&a.key) != key.as_ref()).filter_map(|a| centre_of(&a.key)).collect();
         let centre = match key.as_deref().and_then(centre_of) {
@@ -2145,6 +2169,27 @@ mod tests {
         c.move_anchor(LIFE, "mum", Pt::new(5000.0, 5000.0));
         c.make_room(LIFE, "mum");
         assert_eq!(c.anchor(LIFE, "jonas").unwrap().pos(), j);
+    }
+
+    #[test]
+    fn reseating_keeps_homes_and_shells() {
+        let mut b = book();
+        let shell_of = |b: &Book, id: &str| {
+            let m = b.get(id).unwrap();
+            let d = (m.pos() - b.home_of(m).unwrap().pos()).len();
+            (1..12).find(|n| (d - shell_radius(*n)).abs() < 1.5)
+        };
+        let ids: Vec<String> = b.in_space(LIFE).filter(|m| m.home.is_some() && !m.pinned).map(|m| m.id.clone()).collect();
+        let before: Vec<_> = ids.iter().map(|id| (b.get(id).unwrap().home.clone(), shell_of(&b, id))).collect();
+        let j = b.anchor(LIFE, "jonas").unwrap().pos();
+        b.move_anchor(LIFE, "mum", j + Pt::new(400.0, 0.0));
+        b.make_room(LIFE, "mum");
+        b.reseat(LIFE);
+        assert_room(&b, LIFE, "reseat");
+        for (id, (home, shell)) in ids.iter().zip(before) {
+            assert_eq!(b.get(id).unwrap().home, home, "{id}");
+            assert!(shell_of(&b, id).is_some() && shell_of(&b, id) >= shell, "{id} on a shell");
+        }
     }
 
     #[test]

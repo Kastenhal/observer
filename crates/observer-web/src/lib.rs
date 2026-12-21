@@ -1723,6 +1723,7 @@ impl App {
                     if let Some(m) = b.get_mut(&id) {
                         m.x = to.x;
                         m.y = to.y;
+                        m.pinned = true;
                     }
                     format!("m:{id}")
                 }
@@ -1733,6 +1734,8 @@ impl App {
                     format!("a:{key}")
                 }
             };
+            // Every shell takes its seats again: thoughts turn to face their other aspects.
+            b.reseat(&here);
             self.book = b;
             self.live_lead = Some(lead);
             self.live(prev);
@@ -1809,6 +1812,8 @@ impl App {
                     self.book.drop_anchor(&here, key);
                 }
             }
+            let here = self.book.current.clone();
+            self.book.reseat(&here);
             for el in self.els.values().chain(self.an_els.values()) {
                 toggle(el, "moving", false);
             }
