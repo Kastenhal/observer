@@ -30,11 +30,11 @@ pub const MAX_SPACES: usize = 5;
 pub const ANCHOR_AT: usize = 2;
 /// The still layout (see "layout: electron shells" in Book).
 /// The current layout rules: 4 = electron shells, spaced out (Dec 20). Saves from before get one Tidy up.
-pub const LAYOUT: u32 = 7;
+pub const LAYOUT: u32 = 8;
 /// The golden angle: the search spiral that finds a free spot for a new aspect.
 const GOLDEN: f64 = 2.399_963_229_728_653;
 /// Shell 1 sits this far from its aspect; each next shell this much further out.
-const SHELL_R1: f64 = 42.0;
+const SHELL_R1: f64 = 58.0;
 const SHELL_STEP: f64 = 34.0;
 /// How far past its outermost thought an atom reaches in the zoomed-out shape.
 const ATOM_PAD: f64 = 24.0;
