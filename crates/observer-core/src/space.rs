@@ -1068,8 +1068,19 @@ impl Book {
         self.move_anchor(space, key, to);
     }
 
-    /// Where a dropped thought ends up: the nearest spot to where you let go that is not on an
-    /// aspect or another thought. It stays there (pinned).
+    /// Let a thought go back to its shell (Dec 21, Markus: let go of a thought that isn't pinned,
+    /// or unpin one, and it snaps back): seated again around its home, or with the loose ones.
+    pub fn unpin(&mut self, id: &str) {
+        let Some(m) = self.get_mut(id) else { return };
+        m.pinned = false;
+        m.placed = false;
+        let space = m.space.clone();
+        self.settle(id);
+        self.reseat(&space);
+    }
+
+    /// Where a dropped pinned thought ends up: the nearest spot to where you let go that is not
+    /// on an aspect or another thought. It stays there (pinned).
     pub fn drop_moment(&mut self, id: &str) {
         let Some(m) = self.get(id) else { return };
         let (space, at) = (m.space.clone(), m.pos());
@@ -2190,6 +2201,19 @@ mod tests {
             assert_eq!(b.get(id).unwrap().home, home, "{id}");
             assert!(shell_of(&b, id).is_some() && shell_of(&b, id) >= shell, "{id} on a shell");
         }
+    }
+
+    #[test]
+    fn unpinned_thoughts_go_back_to_their_shell() {
+        let mut b = book();
+        let id = b.in_space(LIFE).find(|o| o.home.is_some() && !o.pinned).unwrap().id.clone();
+        b.get_mut(&id).unwrap().x += 300.0;
+        b.get_mut(&id).unwrap().pinned = true;
+        b.unpin(&id);
+        let m = b.get(&id).unwrap();
+        let d = (m.pos() - b.home_of(m).unwrap().pos()).len();
+        assert!(!m.pinned && (1..12).any(|n| (d - shell_radius(n)).abs() < 1.5), "{id} back on a shell, {d} away");
+        assert_room(&b, LIFE, "unpin");
     }
 
     #[test]
