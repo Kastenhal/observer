@@ -1356,11 +1356,18 @@ impl App {
             Action::Pin => {
                 let Some(id) = ctx.note else { return };
                 let before = self.book.clone();
+                let prev = self.positions();
                 let Some(m) = self.book.get_mut(&id) else { return };
-                m.pinned = !m.pinned;
-                let on = m.pinned;
+                let on = !m.pinned;
+                if on {
+                    m.pinned = true;
+                } else {
+                    // Unpinned: it glides back to its shell.
+                    self.book.unpin(&id);
+                }
                 self.step(before, if on { "Pin" } else { "Unpin" });
-                self.draw();
+                self.live_lead = None;
+                self.live(prev);
                 self.show_toast(if on { "Pinned" } else { "Unpinned" }, false);
             }
             Action::TidyUp => {
@@ -1723,6 +1730,7 @@ impl App {
                     if let Some(m) = b.get_mut(&id) {
                         m.x = to.x;
                         m.y = to.y;
+                        m.pinned = true;
                     }
                     format!("m:{id}")
                 }
@@ -1733,6 +1741,15 @@ impl App {
                     format!("a:{key}")
                 }
             };
+            // Every shell takes its seats again: thoughts turn to face their other aspects. The one
+            // in your hand only counts as pinned for that (it doesn't show the pin ring).
+            b.reseat(&here);
+            if let Target::Moment(id) = &dr.target {
+                let was = dr.before.get(id).is_some_and(|m| m.pinned);
+                if let Some(m) = b.get_mut(id) {
+                    m.pinned = was;
+                }
+            }
             self.book = b;
             self.live_lead = Some(lead);
             self.live(prev);
@@ -1803,12 +1820,16 @@ impl App {
             // aspect's shells. A moved node stays there (pinned) and keeps its links.
             let prev = self.positions();
             match &dr.target {
-                Target::Moment(id) => self.book.drop_moment(id),
+                // A pinned thought stays where you let go; any other snaps back to its shell.
+                Target::Moment(id) if dr.before.get(id).is_some_and(|m| m.pinned) => self.book.drop_moment(id),
+                Target::Moment(id) => self.book.unpin(id),
                 Target::Aspect(key) => {
                     let here = self.book.current.clone();
                     self.book.drop_anchor(&here, key);
                 }
             }
+            let here = self.book.current.clone();
+            self.book.reseat(&here);
             for el in self.els.values().chain(self.an_els.values()) {
                 toggle(el, "moving", false);
             }

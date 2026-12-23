@@ -30,11 +30,11 @@ pub const MAX_SPACES: usize = 5;
 pub const ANCHOR_AT: usize = 2;
 /// The still layout (see "layout: electron shells" in Book).
 /// The current layout rules: 4 = electron shells, spaced out (Dec 20). Saves from before get one Tidy up.
-pub const LAYOUT: u32 = 7;
+pub const LAYOUT: u32 = 8;
 /// The golden angle: the search spiral that finds a free spot for a new aspect.
 const GOLDEN: f64 = 2.399_963_229_728_653;
 /// Shell 1 sits this far from its aspect; each next shell this much further out.
-const SHELL_R1: f64 = 42.0;
+const SHELL_R1: f64 = 58.0;
 const SHELL_STEP: f64 = 34.0;
 /// How far past its outermost thought an atom reaches in the zoomed-out shape.
 const ATOM_PAD: f64 = 24.0;
@@ -1068,8 +1068,19 @@ impl Book {
         self.move_anchor(space, key, to);
     }
 
-    /// Where a dropped thought ends up: the nearest spot to where you let go that is not on an
-    /// aspect or another thought. It stays there (pinned).
+    /// Let a thought go back to its shell (Dec 21, Markus: let go of a thought that isn't pinned,
+    /// or unpin one, and it snaps back): seated again around its home, or with the loose ones.
+    pub fn unpin(&mut self, id: &str) {
+        let Some(m) = self.get_mut(id) else { return };
+        m.pinned = false;
+        m.placed = false;
+        let space = m.space.clone();
+        self.settle(id);
+        self.reseat(&space);
+    }
+
+    /// Where a dropped pinned thought ends up: the nearest spot to where you let go that is not
+    /// on an aspect or another thought. It stays there (pinned).
     pub fn drop_moment(&mut self, id: &str) {
         let Some(m) = self.get(id) else { return };
         let (space, at) = (m.space.clone(), m.pos());
@@ -1179,6 +1190,30 @@ impl Book {
             return Some(m.pos());
         }
         let key = self.pick_home(&m);
+        self.seat_with(id, key)
+    }
+
+    /// Seat every seated thought of a space again around its home, oldest first, keeping its
+    /// home and shell. Runs live while you drag, so thoughts turn to face their other aspects
+    /// and close up gaps on their shells (Dec 21, Markus). Pinned and loose thoughts stay.
+    pub fn reseat(&mut self, space: &str) {
+        let mut ids: Vec<(f64, String, String)> = self
+            .in_space(space)
+            .filter(|m| m.placed && !m.pinned)
+            .filter_map(|m| m.home.clone().filter(|k| self.anchor(space, k).is_some()).map(|k| (m.created, m.id.clone(), k)))
+            .collect();
+        ids.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, id, _) in &ids {
+            self.get_mut(id).unwrap().placed = false;
+        }
+        for (_, id, k) in ids {
+            self.seat_with(&id, Some(k));
+        }
+    }
+
+    fn seat_with(&mut self, id: &str, key: Option<String>) -> Option<Pt> {
+        let m = self.get(id)?.clone();
+        let space = m.space.clone();
         let centre_of = |k: &str| self.anchor(&space, k).map(|a| a.pos());
         let others: Vec<Pt> = self.aspects_of(&m).iter().filter(|a| Some(&a.key) != key.as_ref()).filter_map(|a| centre_of(&a.key)).collect();
         let centre = match key.as_deref().and_then(centre_of) {
@@ -2145,6 +2180,40 @@ mod tests {
         c.move_anchor(LIFE, "mum", Pt::new(5000.0, 5000.0));
         c.make_room(LIFE, "mum");
         assert_eq!(c.anchor(LIFE, "jonas").unwrap().pos(), j);
+    }
+
+    #[test]
+    fn reseating_keeps_homes_and_shells() {
+        let mut b = book();
+        let shell_of = |b: &Book, id: &str| {
+            let m = b.get(id).unwrap();
+            let d = (m.pos() - b.home_of(m).unwrap().pos()).len();
+            (1..12).find(|n| (d - shell_radius(*n)).abs() < 1.5)
+        };
+        let ids: Vec<String> = b.in_space(LIFE).filter(|m| m.home.is_some() && !m.pinned).map(|m| m.id.clone()).collect();
+        let before: Vec<_> = ids.iter().map(|id| (b.get(id).unwrap().home.clone(), shell_of(&b, id))).collect();
+        let j = b.anchor(LIFE, "jonas").unwrap().pos();
+        b.move_anchor(LIFE, "mum", j + Pt::new(400.0, 0.0));
+        b.make_room(LIFE, "mum");
+        b.reseat(LIFE);
+        assert_room(&b, LIFE, "reseat");
+        for (id, (home, shell)) in ids.iter().zip(before) {
+            assert_eq!(b.get(id).unwrap().home, home, "{id}");
+            assert!(shell_of(&b, id).is_some() && shell_of(&b, id) >= shell, "{id} on a shell");
+        }
+    }
+
+    #[test]
+    fn unpinned_thoughts_go_back_to_their_shell() {
+        let mut b = book();
+        let id = b.in_space(LIFE).find(|o| o.home.is_some() && !o.pinned).unwrap().id.clone();
+        b.get_mut(&id).unwrap().x += 300.0;
+        b.get_mut(&id).unwrap().pinned = true;
+        b.unpin(&id);
+        let m = b.get(&id).unwrap();
+        let d = (m.pos() - b.home_of(m).unwrap().pos()).len();
+        assert!(!m.pinned && (1..12).any(|n| (d - shell_radius(n)).abs() < 1.5), "{id} back on a shell, {d} away");
+        assert_room(&b, LIFE, "unpin");
     }
 
     #[test]
